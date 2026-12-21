@@ -47,10 +47,11 @@ internal sealed unsafe partial class WaveOutCues : IDisposable
                     throw new InvalidDataException("Invalid embedded cue format.");
                 var header = (WaveHeader*)NativeMemory.AllocZeroed((nuint)sizeof(WaveHeader));
                 buffers.Add(cue, (nint)header);
-                header->BufferLength = (uint)(wav.Length - 44);
+                // Keep the silent startup prime at its previous 110 ms, independent of the start chime.
+                header->BufferLength = cue == FeedbackCue.None ? 9_702u : (uint)(wav.Length - 44);
                 header->Data = Marshal.AllocHGlobal((int)header->BufferLength);
-                Marshal.Copy(wav, 44, header->Data, (int)header->BufferLength);
                 if (cue == FeedbackCue.None) NativeMemory.Clear((void*)header->Data, header->BufferLength);
+                else Marshal.Copy(wav, 44, header->Data, (int)header->BufferLength);
                 Check(waveOutPrepareHeader(device, header, (uint)sizeof(WaveHeader)));
             }
             Play(FeedbackCue.None); // Prime the driver with silence before signaling Ready; opening alone can defer startup until first write.

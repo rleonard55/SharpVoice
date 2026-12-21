@@ -10,10 +10,10 @@ ASSETS = ROOT / "src/SharpVoice.UI/Assets"
 ASSETS.mkdir(parents=True, exist_ok=True)
 
 
-# The four A2 cues are reviewed recordings committed under Assets.
+# The four approved cues are reviewed recordings committed under Assets.
 # Never synthesize replacements for them during a routine refresh.
 if sys.argv[1:] not in ([], ["--only-follow-up-question"]):
-    raise SystemExit("Only the follow-up question is generated. Restore A2 recordings from Git.")
+    raise SystemExit("Only the follow-up question is generated. Restore approved recordings from Git.")
 
 
 def chime(name, notes):
@@ -33,4 +33,4 @@ def chime(name, notes):
 
 
 chime("follow-up-question", ((784, .085), (0, .065), (1174.66, .12)))
-print("Generated follow-up question. A2 cues and branded icons are preserved.")
+print("Generated follow-up question. Approved cues and branded icons are preserved.")

@@ -1,5 +1,5 @@
 param(
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '1.1.1',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '1.1.2',
     [switch]$SkipTests
 )
 $ErrorActionPreference = 'Stop'

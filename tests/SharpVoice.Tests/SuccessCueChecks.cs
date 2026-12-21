@@ -14,15 +14,15 @@ internal static class SuccessCueChecks
     }
     public static Task Asset()
     {
-        // Validate the exact approved A2 assets after embedding, including the original success chime.
-        CheckCue("recording-start", 110, "a7b0d5591056e5b5a3d517fc50bb6e090b64324517f60e721be306bb0501d338");
-        CheckCue("recording-stop", 118, "f5770522443d41f2271bff955a8b3c43ac2a1e77276e2b0598696cbdedc70f84");
-        CheckCue("warning", 196, "63a5b728e474bd3921d1b835a002820061ce6c8e83564a14f8b2bae18fcf8454");
+        // Validate the exact approved recording assets after embedding, including the original success chime.
+        CheckCue("recording-start", 390, "62c9226bae000c63d2d16d58aa892e5963956d54d35367a13621959cd026b222", maxPeak: 5500);
+        CheckCue("recording-stop", 445, "52b415d50e611c7d15287acf02084c53b3f9d10ab2687c051866d610e0ad3165");
+        CheckCue("warning", 333, "200354548346baa38930f972ee760db6e9478cd7342d26729f3c234ecae24a7a");
         CheckCue("insertion-success", 215, "2ed0a1b0fb61db115e8faaf828725470bccd2970dbc7b373edad0d618103049e");
         return Task.CompletedTask;
     }
 
-    private static void CheckCue(string name, int milliseconds, string hash)
+    private static void CheckCue(string name, int milliseconds, string hash, int maxPeak = 5000)
     {
         var wav = Read(name);
         Check(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(wav)) == hash, $"Unexpected audio for {name}.");
@@ -34,7 +34,7 @@ internal static class SuccessCueChecks
             && BitConverter.ToUInt16(wav, 34) == 16 && wav.AsSpan(36, 4).SequenceEqual("data"u8)
             && BitConverter.ToUInt32(wav, 40) == wav.Length - 44, $"{name} must match prepared mono 44.1 kHz PCM16 output.");
         Check(Math.Abs((wav.Length - 44) / 88.2 - milliseconds) < 1, $"{name} duration changed.");
-        Check(Peak(wav) is > 100 and < 5000, $"{name} should be audible and restrained.");
+        Check(Peak(wav) > 100 && Peak(wav) < maxPeak, $"{name} should be audible and restrained.");
         Check(Energy(wav, 0, .025) > 100, $"{name} has excessive leading silence.");
     }
 
