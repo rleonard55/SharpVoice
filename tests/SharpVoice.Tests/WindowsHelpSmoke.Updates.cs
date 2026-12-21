@@ -9,7 +9,7 @@ internal static partial class WindowsHelpSmoke
     private static unsafe void CheckUpdates(NativeDesktop desktop, Action<ThemeColors> changeTheme, string? output)
     {
         var window = desktop.SettingsHandle;
-        Win32.ShowWindow(window, 4);
+        Win32.ShowWindow(desktop.SettingsShell, 4);
         var tabs = Win32.GetDlgItem(window, 1014);
         Win32.SendMessageW(tabs, 0x130C, 5, 0);
         var notification = new Win32.Notification { Window = tabs, Id = 1014, Code = -551 };

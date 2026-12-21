@@ -22,6 +22,11 @@ public sealed partial class NativeDesktop
 
     private unsafe nint ToolControl(string type, string text, uint style, int x, int y, int width, int height, int id = 0)
     {
+        if (toolsKind is "overview" or "presets" or "smartask" && x == 288)
+        {
+            x = 24;
+            if (width == 520) width = 784;
+        }
         var handle = Create(0, type, text, 0x50000000 | style, x, y, width, height, toolsWindow, id);
         Win32.SendMessageW(handle, 0x30, (nuint)font, 1);
         if (type == "EDIT") Win32.SendMessageW(handle, 0xD3, 3, (8 << 16) | 8);
@@ -73,10 +78,16 @@ public sealed partial class NativeDesktop
     private void StartToolsWindow(string kind, string title)
     {
         if (active) throw new InvalidOperationException("Finish dictation before opening writing tools.");
-        CloseTools(); HideHelp(); StopInputPreview();
+        returnToAdvanced = Win32.IsWindowVisible(settingsWindow) != 0;
+        ClearToolsPage();
+        HideHelp();
+        StopInputPreview();
+        CancelShortcutCapture();
+        CancelConnectionTest();
+        Win32.KillTimer(settingsWindow, 3);
+        Win32.ShowWindow(settingsWindow, 0);
         toolsKind = kind;
-        Win32.GetWindowRect(settingsWindow, out var area);
-        toolsWindow = Create(0, "SharpVoice.Native", title, 0x00CA0000, Math.Max(0, area.Left - 60), Math.Max(0, area.Top), 856, 780, settingsWindow, 0);
+        toolsWindow = CreateSettingsPanel(title);
         var heading = ToolControl("STATIC", title, 0, 24, 20, 790, 32);
         Win32.SendMessageW(heading, 0x30, (nuint)headingFont, 1);
         toolsNotice = ToolControl("STATIC", "", 0, 24, 58, 790, 42, 4100);
@@ -86,7 +97,7 @@ public sealed partial class NativeDesktop
     {
         ApplyTheme(); ApplyMicrophoneIcon();
         Win32.ShowWindow(toolsWindow, 5);
-        Win32.SetForegroundWindow(toolsWindow);
+        ShowSettingsShell();
     }
     private void OpenWritingTools(string kind)
     {
@@ -197,6 +208,13 @@ public sealed partial class NativeDesktop
     }
     private void CloseTools()
     {
+        if (returnToAdvanced) ShowSettings();
+        else if (active || toolsKind is "overview" or "presets" or "history") CloseSettings();
+        else OpenOverview();
+    }
+
+    private void ClearToolsPage()
+    {
         if (toolsKind == "wake") HideHelp();
         CancelConnectedDiscovery();
         CancelPluginOperation();
@@ -220,12 +238,6 @@ public sealed partial class NativeDesktop
             if (notification == 0) switch (id)
             {
                 case 2: case 4205: CloseTools(); break;
-                case 4910: OpenOverview(); break;
-                case 4911: OpenOverview(presets: true); break;
-                case 4912: OpenConversation(); break;
-                case 4915: OpenSmartAsk(); break;
-                case 4913: OpenHistory(); break;
-                case 4914: CloseTools(); ShowSettings(); break;
                 case 4920: SaveDictationPreset(); break;
                 case 4201: ClearRuleFields(); break;
                 case 4202: RemoveRule(); break;

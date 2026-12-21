@@ -53,16 +53,9 @@ public sealed partial class NativeDesktop
             Win32.DwmSetWindowAttribute(answerWindow, 20, in answerDark, 4);
             Win32.InvalidateRect(answerWindow, 0, 1);
         }
-        if (toolsWindow != 0)
-        {
-            var darkTool = theme.Dark ? 1 : 0;
-            if (Win32.DwmSetWindowAttribute(toolsWindow, 20, in darkTool, 4) < 0)
-                Win32.DwmSetWindowAttribute(toolsWindow, 19, in darkTool, 4);
-            Win32.InvalidateRect(toolsWindow, 0, 1);
-        }
         var dark = theme.Dark ? 1 : 0;
-        if (Win32.DwmSetWindowAttribute(settingsWindow, 20, in dark, 4) < 0)
-            Win32.DwmSetWindowAttribute(settingsWindow, 19, in dark, 4);
+        if (Win32.DwmSetWindowAttribute(settingsShell, 20, in dark, 4) < 0)
+            Win32.DwmSetWindowAttribute(settingsShell, 19, in dark, 4);
         foreach (var control in pages.SelectMany(x => x).Concat(fields.Values).Concat(toolControls).Concat(answerControls).Concat(connectedControls).Concat(setupControls).Distinct())
             Win32.SetWindowTheme(control, theme.Dark ? "DarkMode_Explorer" : "Explorer", null);
         if (setupMeter != 0)
@@ -79,6 +72,8 @@ public sealed partial class NativeDesktop
             Win32.SendMessageW(localDownloadBar, 0x2001, 0, (nint)theme.Field);
             Win32.SendMessageW(localDownloadBar, 0x409, 0, (nint)theme.Accent);
         }
+        Win32.InvalidateRect(settingsShell, 0, 1);
+        if (toolsWindow != 0) Win32.InvalidateRect(toolsWindow, 0, 1);
         Win32.InvalidateRect(settingsWindow, 0, 1);
         Win32.InvalidateRect(hudWindow, 0, 1);
         foreach (var control in pages.SelectMany(x => x)) Win32.InvalidateRect(control, 0, 1);
@@ -217,7 +212,7 @@ public sealed partial class NativeDesktop
             if (hwnd == messageWindow || hwnd == settingsWindow || hwnd == setupWindow) ApplyTheme();
             return false;
         }
-        if (message == 0x14 && (hwnd == settingsWindow || hwnd == hudWindow || hwnd == toolsWindow || hwnd == answerWindow || hwnd == connectedWindow || hwnd == setupWindow))
+        if (message == 0x14 && (hwnd == settingsShell || hwnd == settingsWindow || hwnd == hudWindow || hwnd == toolsWindow || hwnd == answerWindow || hwnd == connectedWindow || hwnd == setupWindow))
         {
             Win32.GetClientRect(hwnd, out var rect);
             Win32.FillRect((nint)wParam, in rect, background);
@@ -312,7 +307,7 @@ public sealed partial class NativeDesktop
             }
             var enabled = (draw->State & 4) == 0;
             var primary = draw->Id is 101 or 4803 or 4702 or 4509 or 4512 or 4920;
-            primary |= (toolsKind, draw->Id) is ("overview", 4910) or ("presets", 4911) or ("smartask", 4915);
+            primary |= draw->Id == ActiveSectionId;
             var pressed = (draw->State & 1) != 0;
             Rounded(draw->Dc, box, !enabled ? borderBrush : primary ? hot ? accentHover : accent : hot ? accent : borderBrush, 12);
             if (!primary || !enabled) { box.Left++; box.Right--; box.Top++; box.Bottom--; Rounded(draw->Dc, box, pressed || hot ? selectionBrush : inputBackground, 8); }

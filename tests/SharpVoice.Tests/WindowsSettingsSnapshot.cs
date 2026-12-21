@@ -32,8 +32,8 @@ internal static unsafe partial class WindowsSettingsSnapshot
         Win32.SendMessageW(tabs, 0x130C, (nuint)page, 0);
         var selection = new Win32.Notification { Window = tabs, Id = 1014, Code = -551 };
         Win32.SendMessageW(window, 0x4E, 1014, (nint)(&selection));
-        SetWindowPos(window, 0, -32000, -32000, 0, 0, 0x15); // no resize, no z-order/focus change
-        Win32.ShowWindow(window, 4);
+        SetWindowPos(desktop.SettingsShell, 0, -32000, -32000, 0, 0, 0x15); // no resize, no z-order/focus change
+        Win32.ShowWindow(desktop.SettingsShell, 4);
         var screen = GetDC(0);
         var dc = CreateCompatibleDC(screen);
         var rect = new Win32.Rect();
@@ -108,7 +108,7 @@ internal static unsafe partial class WindowsSettingsSnapshot
         finally
         {
             Win32.SelectObject(dc, previous); Win32.DeleteObject(bitmap); DeleteDC(dc); ReleaseDC(0, screen);
-            Win32.ShowWindow(window, 0);
+            Win32.ShowWindow(desktop.SettingsShell, 0);
         }
         desktop.Post(() => Win32.PostQuitMessage(0)); desktop.Run();
         Console.WriteLine("PASS rendered OS-themed settings snapshot without taking desktop focus.");

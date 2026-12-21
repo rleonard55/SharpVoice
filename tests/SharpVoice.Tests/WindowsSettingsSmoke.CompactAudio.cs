@@ -20,7 +20,7 @@ internal static partial class WindowsSettingsSmoke
         Check(Read(Item(1018)).Contains("20 dB above gate") || Read(Item(1018)).Contains("19.5 dB above gate"), "Combined meter lost the draft threshold comparison.");
         Win32.SendMessageW(window, 0x114, 5, slider); Win32.SendMessageW(window, 0x114, 8, slider);
         Check(Read(gate) == "-71.5", "A no-op thumb interaction rounded the exact typed gate.");
-        SetWindowPos(window, 0, -32000, -32000, 0, 0, 0x15); Win32.ShowWindow(window, 4);
+        SetWindowPos(desktop.SettingsShell, 0, -32000, -32000, 0, 0, 0x15); Win32.ShowWindow(desktop.SettingsShell, 4);
         var channel = new Win32.Rect(); var nativeThumb = new Win32.Rect();
         Win32.SendMessageW(slider, 0x41A, 0, (nint)(&channel)); Win32.SendMessageW(slider, 0x419, 0, (nint)(&nativeThumb));
         var exactX = channel.Left + (int)MathF.Round(18.5f / 90 * (channel.Right - channel.Left));
@@ -45,7 +45,7 @@ internal static partial class WindowsSettingsSmoke
         // The real native trackbar handles keyboard and mouse thumb movement.
         Win32.SendMessageW(slider, 0x405, 1, -65); Win32.SendMessageW(slider, 0x100, 0x27, 0); Win32.SendMessageW(slider, 0x101, 0x27, 0);
         Check(Win32.SendMessageW(slider, 0x400, 0, 0) == -64 && Read(gate) == "-64", "Native keyboard threshold adjustment failed.");
-        SetWindowPos(window, 0, -32000, -32000, 0, 0, 0x15); Win32.ShowWindow(window, 4);
+        SetWindowPos(desktop.SettingsShell, 0, -32000, -32000, 0, 0, 0x15); Win32.ShowWindow(desktop.SettingsShell, 4);
         var thumb = new Win32.Rect(); Win32.SendMessageW(slider, 0x419, 0, (nint)(&thumb));
         var x = (thumb.Left + thumb.Right) / 2; var y = (thumb.Top + thumb.Bottom) / 2;
         Win32.SendMessageW(slider, 0x201, 1, (y << 16) | x);

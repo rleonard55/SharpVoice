@@ -33,7 +33,6 @@ public sealed partial class NativeDesktop
         ToolButton("Copy Original", 4305, 468, 636, 164);
         ToolButton("Copy Result", 4304, 644, 636, 164);
         ToolButton("Compare wording", 4306, 288, 692, 168);
-        ToolButton("Overview", 4910, 468, 692, 164);
         ToolButton("Close", 4205, 640, 692, 168);
         ToolControl("STATIC", config.PersistHistory ? "Text history is saved locally, encrypted for this Windows user." : "Text-only session history · Cleared when SharpVoice exits.", 0, 24, 650, 238, 65);
         selectedHistory = null; RefreshHistoryList(); FinishToolsWindow();

@@ -68,8 +68,8 @@ internal static partial class WindowsSettingsSmoke
         desktop.ConfigChanged = next => applied = next;
         var previewChanges = new List<bool>();
         desktop.InputPreviewChanged = enabled => previewChanges.Add(enabled);
-        SetWindowPos(desktop.SettingsHandle, 0, -32000, -32000, 0, 0, 0x15);
-        Win32.ShowWindow(desktop.SettingsHandle, 4); // Offscreen and without activation.
+        SetWindowPos(desktop.SettingsShell, 0, -32000, -32000, 0, 0, 0x15);
+        Win32.ShowWindow(desktop.SettingsShell, 4); // Offscreen and without activation.
         Win32.SendMessageW(desktop.SettingsHandle, 0x113, 3, 0);
         Win32.SendMessageW(tabs, 0x130C, 1, 0);
         var previewPage = new Win32.Notification { Window = tabs, Id = 1014, Code = -551 };
@@ -82,22 +82,22 @@ internal static partial class WindowsSettingsSmoke
         if (!previewChanges.SequenceEqual(new[] { true, false, true, false, true })) throw new Exception("Dictation did not suspend and resume automatic monitoring.");
         Win32.SendMessageW(desktop.SettingsHandle, 0x10, 0, 0);
         if (previewChanges.Last() || previewChanges.Count != 6) throw new Exception("Closing Settings retained microphone monitoring.");
-        Win32.ShowWindow(desktop.SettingsHandle, 4);
+        Win32.ShowWindow(desktop.SettingsShell, 4);
         Win32.SendMessageW(desktop.SettingsHandle, 0x111, 101, 0);
-        if ((GetWindowLongPtrW(desktop.SettingsHandle, -16) & 0x10000000) != 0)
-            throw new Exception("Successful Apply did not close Settings to the tray.");
+        if ((GetWindowLongPtrW(desktop.SettingsShell, -16) & 0x10000000) == 0)
+            throw new Exception("Successful Apply closed Settings.");
         if (applied != config) throw new Exception("Applying untouched settings changed the configuration.");
-        Win32.ShowWindow(desktop.SettingsHandle, 4);
+        Win32.ShowWindow(desktop.SettingsShell, 4);
         Win32.SetWindowTextW(gate, "-120");
         var rejected = false;
         try { desktop.ApplySettings(); } catch (ArgumentException) { rejected = true; }
-        if (!rejected || (GetWindowLongPtrW(desktop.SettingsHandle, -16) & 0x10000000) == 0)
+        if (!rejected || (GetWindowLongPtrW(desktop.SettingsShell, -16) & 0x10000000) == 0)
             throw new Exception("Validation failure must leave Settings open.");
         Win32.SetWindowTextW(gate, config.NoiseGateDb.ToString(System.Globalization.CultureInfo.InvariantCulture));
         desktop.ConfigChanged = _ => throw new IOException("Simulated save failure");
         rejected = false;
         try { desktop.ApplySettings(); } catch (IOException) { rejected = true; }
-        if (!rejected || (GetWindowLongPtrW(desktop.SettingsHandle, -16) & 0x10000000) == 0)
+        if (!rejected || (GetWindowLongPtrW(desktop.SettingsShell, -16) & 0x10000000) == 0)
             throw new Exception("Save failure must leave Settings open.");
         desktop.ConfigChanged = next => applied = next;
         var minimumWords = GetDlgItem(desktop.SettingsHandle, 1021);
@@ -106,7 +106,7 @@ internal static partial class WindowsSettingsSmoke
             Win32.SetWindowTextW(minimumWords, invalid);
             rejected = false;
             try { desktop.ApplySettings(); } catch (Exception ex) when (ex is ArgumentException or FormatException) { rejected = true; }
-            if (!rejected || (GetWindowLongPtrW(desktop.SettingsHandle, -16) & 0x10000000) == 0) throw new Exception("Invalid cleanup threshold must leave Settings open.");
+            if (!rejected || (GetWindowLongPtrW(desktop.SettingsShell, -16) & 0x10000000) == 0) throw new Exception("Invalid cleanup threshold must leave Settings open.");
         }
         foreach (var value in new[] { 0, 12, config.MinimumAiWords })
         {

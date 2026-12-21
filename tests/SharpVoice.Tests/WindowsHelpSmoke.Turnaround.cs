@@ -5,7 +5,7 @@ internal static partial class WindowsHelpSmoke
 {
     private static unsafe void CheckTurnaround(NativeDesktop desktop,Action<ThemeColors> changeTheme,string? output)
     {
-        var window=desktop.SettingsHandle;Win32.ShowWindow(window,4);var tabs=Win32.GetDlgItem(window,1014);Win32.SendMessageW(tabs,0x130C,1,0);
+        var window=desktop.SettingsHandle;Win32.ShowWindow(desktop.SettingsShell,4);var tabs=Win32.GetDlgItem(window,1014);Win32.SendMessageW(tabs,0x130C,1,0);
         var notice=new Win32.Notification{Window=tabs,Id=1014,Code=-551};Win32.SendMessageW(window,0x4E,1014,(nint)(&notice));
         var speed=Win32.GetDlgItem(window,1041);
         if(speed==0||Win32.SendMessageW(speed,0x146,0,0)!=2)throw new Exception("Speech processing choices are missing.");
@@ -34,7 +34,7 @@ internal static partial class WindowsHelpSmoke
         Win32.SendMessageW(response, 0x111, 4502, 0);
         if (!replayed) throw new Exception("Final answer was not enabled.");
         desktop.HideAnswer();
-        Win32.ShowWindow(window,4);desktop.SetTurnaround("Release to Insertion Dispatch: 850 ms\nTranscription: 650 ms");
+        Win32.ShowWindow(desktop.SettingsShell,4);desktop.SetTurnaround("Release to Insertion Dispatch: 850 ms\nTranscription: 650 ms");
         Win32.SendMessageW(window,0x111,2104,0);
         var text=new char[4096];fixed(char* p=text){var count=Win32.GetWindowTextW(desktop.HelpBody,p,text.Length);if(!new string(text,0,count).Contains("Transcription: 650 ms"))throw new Exception("Timing details were not available on demand.");}
         Win32.SendMessageW(window,0x111,2104,0);

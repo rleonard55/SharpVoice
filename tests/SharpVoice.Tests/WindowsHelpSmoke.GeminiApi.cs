@@ -5,7 +5,7 @@ internal static partial class WindowsHelpSmoke
 {
     private static unsafe void CheckGeminiApi(NativeDesktop desktop,Action<ThemeColors> changeTheme,string? output)
     {
-        var window=desktop.SettingsHandle;Win32.ShowWindow(window,4);var tabs=Win32.GetDlgItem(window,1014);
+        var window=desktop.SettingsHandle;Win32.ShowWindow(desktop.SettingsShell,4);var tabs=Win32.GetDlgItem(window,1014);
         Win32.SendMessageW(tabs,0x130C,1,0);var notice=new Win32.Notification {Window=tabs,Id=1014,Code=-551};Win32.SendMessageW(window,0x4E,1014,(nint)(&notice));
         var backend=Win32.GetDlgItem(window,1002);
         Win32.SendMessageW(backend,0x14E,4,0);Win32.SendMessageW(window,0x111,(1u<<16)|1002,backend);Win32.SetWindowTextW(Win32.GetDlgItem(window,1003),"gemini-3.8-flash-medium");

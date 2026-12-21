@@ -3,13 +3,30 @@ using SharpVoice.UI;
 
 internal static partial class WindowsHelpSmoke
 {
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    private static partial nint GetAncestor(nint window, uint flags);
+
     private static void CheckDesign(NativeDesktop desktop)
     {
         static void Check(bool value, string message) { if (!value) throw new Exception(message); }
         void Click(int id) => Win32.SendMessageW(desktop.ToolsWindow, 0x111, (nuint)id, Win32.GetDlgItem(desktop.ToolsWindow, id));
         desktop.OpenOverview();
+        var shell = desktop.SettingsShell;
+        var rail = Win32.GetDlgItem(shell, 4910);
+        void Navigate(int id)
+        {
+            var button = Win32.GetDlgItem(shell, id);
+            Check(Win32.IsWindowVisible(button) != 0, "Navigation button missing.");
+            Win32.SendMessageW(button, 0xF5, 0, 0); // BM_CLICK, through the real button.
+            var panel = desktop.ToolsWindow != 0 ? desktop.ToolsWindow : desktop.SettingsHandle;
+            Check(GetAncestor(panel, 2) == shell && Win32.IsWindowVisible(panel) != 0 &&
+                Win32.GetDlgItem(shell, 4910) == rail, "Navigation replaced the settings window or rail.");
+        }
+        var launches = 0;
+        desktop.OpenConversationRequested = () => launches++;
+        desktop.VoicePressed = _ => launches++;
         Check(desktop.ToolField("OverviewText") != 0 && desktop.ToolField("OverviewTiming") != 0, "Overview is missing its results.");
-        Click(4911);
+        Navigate(4911);
         var preset = desktop.ToolField("Preset");
         var recognition = desktop.ToolField("Recognition");
         Check(preset != 0 && recognition != 0, "Missing independent dictation preferences.");
@@ -19,11 +36,21 @@ internal static partial class WindowsHelpSmoke
         desktop.ConfigChanged = next => saved = next;
         Click(4920);
         Check(saved is { CleanupLevel: "smart", FastTranscription: false }, "Changing cleanup changed full-context recognition.");
-        Click(4913);
+        Navigate(4913);
         Check(Win32.GetDlgItem(desktop.ToolsWindow, 4305) != 0 && Win32.GetDlgItem(desktop.ToolsWindow, 4306) != 0, "Missing History actions.");
-        Click(4910);
-        desktop.OpenConversationRequested = () => desktop.ShowAnswer("Fixture answer", "Local model");
-        Click(4912);
+        Navigate(4912);
+        Check(desktop.ToolField("AnswerVoice") != 0, "Ask AI opened outside preferences.");
+        Navigate(4914);
+        Check(Win32.IsWindowVisible(Win32.GetDlgItem(desktop.SettingsHandle, 1014)) != 0,
+            "Advanced tabs missing from settings.");
+        Win32.SendMessageW(desktop.SettingsHandle, 0x111, 114, 0);
+        Check(GetAncestor(desktop.ToolsWindow, 2) == shell && desktop.ToolField("Trigger") != 0,
+            "Dictionary opened in a separate window.");
+        Navigate(4914);
+        Navigate(4910);
+        Check(launches == 0 && Win32.IsWindowVisible(desktop.AnswerWindow) == 0,
+            "Settings navigation launched a recording or conversation.");
+        desktop.ShowAnswer("Fixture answer", "Local model");
         var input = Win32.GetDlgItem(desktop.AnswerWindow, 4511);
         var voice = Win32.GetDlgItem(desktop.AnswerWindow, 4509);
         Check(Win32.IsWindowVisible(input) != 0, "Ask AI reply field missing.");

@@ -12,25 +12,13 @@ public sealed partial class NativeDesktop
     private void OpenConversation()
     {
         if (active) return;
-        CloseTools();
         OpenConversationRequested?.Invoke();
-    }
-
-    private void AddOverviewNavigation()
-    {
-        ToolButton("Overview", 4910, 24, 104, 216);
-        ToolButton("Dictation", 4911, 24, 152, 216);
-        ToolButton("Ask AI", 4912, 24, 200, 216);
-        ToolButton("History", 4913, 24, 248, 216);
-        ToolButton("Ask AI settings", 4915, 24, 316, 216);
-        ToolButton("Advanced settings", 4914, 24, 364, 216);
     }
 
     internal void OpenOverview(bool presets = false)
     {
-        StartToolsWindow(presets ? "presets" : "overview", presets ? "Dictation" : "SharpVoice");
+        StartToolsWindow(presets ? "presets" : "overview", presets ? "Dictation" : "Overview");
         Win32.ShowWindow(toolsList, 0);
-        AddOverviewNavigation();
         if (presets)
         {
             ToolCombo("Preset", "Dictation cleanup", 104, ["Instant · Local rules", "Balanced · Compact AI", "Thorough · Full instructions"]);
