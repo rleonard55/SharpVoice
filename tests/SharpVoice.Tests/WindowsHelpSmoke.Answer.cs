@@ -17,7 +17,8 @@ internal static partial class WindowsHelpSmoke
         {
             var button = Win32.GetDlgItem(shell, id);
             Check(Win32.IsWindowVisible(button) != 0, "Navigation button missing.");
-            Win32.SendMessageW(button, 0xF5, 0, 0); // BM_CLICK, through the real button.
+            Win32.SendMessageW(button, 0x100, 13, 0); // Enter through the real button subclass.
+            Win32.SendMessageW(button, 0x101, 13, 0);
             var panel = desktop.ToolsWindow != 0 ? desktop.ToolsWindow : desktop.SettingsHandle;
             Check(GetAncestor(panel, 2) == shell && Win32.IsWindowVisible(panel) != 0 &&
                 Win32.GetDlgItem(shell, 4910) == rail, "Navigation replaced the settings window or rail.");
@@ -48,6 +49,8 @@ internal static partial class WindowsHelpSmoke
             "Dictionary opened in a separate window.");
         Navigate(4914);
         Navigate(4910);
+        Win32.SendMessageW(Win32.GetDlgItem(shell, 4912), 0xF5, 0, 0); // Mouse click equivalent.
+        Check(desktop.ToolField("AnswerVoice") != 0, "Mouse navigation did not select Ask AI.");
         Check(launches == 0 && Win32.IsWindowVisible(desktop.AnswerWindow) == 0,
             "Settings navigation launched a recording or conversation.");
         desktop.ShowAnswer("Fixture answer", "Local model");

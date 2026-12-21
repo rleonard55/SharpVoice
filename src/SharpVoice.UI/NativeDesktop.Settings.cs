@@ -187,7 +187,7 @@ public sealed partial class NativeDesktop
     {
         if (!settingsButtons.TryGetValue(message.Hwnd, out var id) || message.Message is not (0x100 or 0x101) || message.WParam is not (13 or 32)) return false;
         if (message.Message == 0x100 && ((long)message.LParam & (1L << 30)) == 0 && HoverIsWindowEnabled(message.Hwnd) != 0 && Win32.IsWindowVisible(message.Hwnd) != 0)
-            Win32.SendMessageW(message.Hwnd, 0xF5, 0, 0); // BM_CLICK routes to the button's own parent.
+            Win32.SendMessageW(id is >= 4910 and <= 4914 ? settingsShell : settingsWindow, 0x111, (nuint)id, message.Hwnd);
         return true;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -390,6 +390,7 @@ public sealed partial class NativeDesktop
         CancelShortcutCapture();
         Win32.KillTimer(settingsWindow, 3);
         Win32.ShowWindow(settingsShell, 0);
+        Win32.ShowWindow(settingsWindow, 5); // Restore the hidden advanced panel for the next opening.
         ResumeSetup();
     }
     private unsafe bool HandleSettingsMessage(uint message, nuint wParam, nint lParam)

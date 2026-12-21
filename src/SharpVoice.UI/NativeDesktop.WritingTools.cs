@@ -78,7 +78,8 @@ public sealed partial class NativeDesktop
     private void StartToolsWindow(string kind, string title)
     {
         if (active) throw new InvalidOperationException("Finish dictation before opening writing tools.");
-        returnToAdvanced = Win32.IsWindowVisible(settingsWindow) != 0;
+        returnToAdvanced = kind is not ("overview" or "presets" or "smartask" or "history")
+            && (Win32.IsWindowVisible(settingsWindow) != 0 || returnToAdvanced);
         ClearToolsPage();
         HideHelp();
         StopInputPreview();
@@ -209,7 +210,7 @@ public sealed partial class NativeDesktop
     private void CloseTools()
     {
         if (returnToAdvanced) ShowSettings();
-        else if (active || toolsKind is "overview" or "presets" or "history") CloseSettings();
+        else if (active || toolsKind is "overview" or "presets" or "smartask" or "history") CloseSettings();
         else OpenOverview();
     }
 
