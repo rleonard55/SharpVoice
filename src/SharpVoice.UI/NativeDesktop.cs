@@ -144,6 +144,7 @@ public sealed partial class NativeDesktop : IDisposable
     public void SetStatus(string text, bool showHud = false, bool isError = false, bool warningSound = false)
     {
         status = text;
+        if (toolsKind == "overview") Win32.SetWindowTextW(toolsNotice, text);
         if (setupWindow != 0 && !setupInSettings) Win32.SetWindowTextW(setupNotice, text);
         if (isError)
         {
@@ -201,7 +202,11 @@ public sealed partial class NativeDesktop : IDisposable
     {
         hudPreview = text;
         if (previewControl != 0) Win32.SetWindowTextW(previewControl, text);
-        if (retain) lastText = text;
+        if (retain)
+        {
+            lastText = text;
+            if (toolFields.TryGetValue("OverviewText", out var field)) Win32.SetWindowTextW(field, text);
+        }
         if (SettingsBuilt) Win32.EnableWindow(Win32.GetDlgItem(settingsWindow, 104), lastText.Length > 0 ? 1 : 0);
         Win32.InvalidateRect(hudWindow, 0, 0);
     }
@@ -210,6 +215,7 @@ public sealed partial class NativeDesktop : IDisposable
     {
         if (value && !active) PositionPillForRecording(targetWindow);
         if (value) { hudPasteCompleted = false; CancelHistoryRetry(); CancelConnectionTest(); HideHelp(); StopInputPreview(); }
+        if (!value) UseOriginalRequested = null;
         active = value;
         RefreshInputMonitoring();
         RefreshHistoryRetryControls();
@@ -263,8 +269,20 @@ public sealed partial class NativeDesktop : IDisposable
         ClearMenuLabels();
         try
         {
+            var target = WindowTarget.Capture();
             StyleMenu(menu);
-            AddMenu(menu, 1, "Open settings");
+            if (!active)
+            {
+                AddMenu(menu, 13, "Start dictation", enabled: !paused);
+                AddMenu(menu, 14, "Ask a question", enabled: !paused);
+            }
+            else if (feedback.State == MicrophoneState.Recording) AddMenu(menu, 15, "Finish recording");
+            AddMenu(menu, 8, "Overview", enabled: !active);
+            AddMenu(menu, 9, "Dictation presets", enabled: !active);
+            AddMenu(menu, 10, "Ask AI settings", enabled: !active);
+            AddMenu(menu, 11, "Recent dictations", enabled: !active);
+            if (UseOriginalRequested is not null) AddMenu(menu, 12, "Use original now");
+            AddMenu(menu, 1, "Advanced settings");
             AddMenu(menu, 2, paused ? "Resume microphone" : "Pause microphone");
             AddMenu(menu, 6, "Copy last text");
             Win32.AppendMenuW(menu, 0x800, 0, "");
@@ -275,6 +293,28 @@ public sealed partial class NativeDesktop : IDisposable
             Win32.PostMessageW(messageWindow, 0, 0, 0);
             switch (command)
             {
+                case 14 when !active && !paused:
+                    OpenConversation();
+                    if (answerWindow != 0 && Win32.IsWindowVisible(answerWindow) != 0) AnswerVoiceRequested?.Invoke();
+                    break;
+                case 13 when !active && !paused:
+                    if (target.Focus != 0 && target.ProcessId != Environment.ProcessId &&
+                        Win32.SetForegroundWindow(target.Handle) != 0 && target.IsStillFocused())
+                        VoicePressed?.Invoke(VoiceMode.Dictation);
+                    else SetStatus("Focus your text field and use the recording shortcut.", true);
+                    break;
+                case 15 when feedback.State == MicrophoneState.Recording:
+                    if (target.Handle != 0) Win32.SetForegroundWindow(target.Handle);
+                    Released?.Invoke();
+                    break;
+                case 8 when !active: OpenOverview(); break;
+                case 9 when !active: OpenOverview(presets: true); break;
+                case 10 when !active: OpenSmartAsk(); break;
+                case 11 when !active: OpenHistory(); break;
+                case 12:
+                    if (target.Handle != 0) Win32.SetForegroundWindow(target.Handle);
+                    UseOriginalRequested?.Invoke();
+                    break;
                 case 1: ShowSettings(); break;
                 case 2: paused = !paused; if (paused) StopInputPreview(); PauseChanged?.Invoke(paused); RefreshInputMonitoring(); break;
                 case 6: CopyLast(); break;
@@ -302,14 +342,14 @@ public sealed partial class NativeDesktop : IDisposable
             Rounded(dc, fill, surfaceBrush, 94);
             var badge = new Win32.Rect { Left = 18, Top = 30, Right = 54, Bottom = 66 };
             Rounded(dc, badge, selectionBrush, 36);
-            DrawMenuGlyph(dc, "\uE720", badge, feedback.State == MicrophoneState.Recording ? 0x005050EF : theme.Accent);
+            DrawMenuGlyph(dc, "\uE720", badge, feedback.State == MicrophoneState.Recording ? theme.Success : theme.Accent);
             var live = feedback.State == MicrophoneState.Recording && !string.IsNullOrWhiteSpace(liveDraft);
             for (var i = 0; i < (live ? 5 : 9); i++)
             {
                 var value = levels[(levelIndex + i * Math.Max(1, levels.Length / 9)) % levels.Length];
                 var height = 4 + (int)(Math.Clamp(value, 0, 1) * (live ? 18 : 27));
                 var bar = new Win32.Rect { Left = (live ? 467 : 441) + i * 5, Top = 48 - height / 2, Right = (live ? 470 : 444) + i * 5, Bottom = 48 + (height + 1) / 2 };
-                Rounded(dc, bar, accent, 3);
+                Rounded(dc, bar, feedback.State == MicrophoneState.Recording ? successBrush : accent, 3);
             }
             var title = new Win32.Rect { Left = 68, Top = 14, Right = 198, Bottom = 36 };
             Win32.DrawTextW(dc, HudTitle, -1, ref title, 0x8824);
@@ -341,7 +381,7 @@ public sealed partial class NativeDesktop : IDisposable
             if (message == Win32.WmTray)
             {
                 if (lParam == 0x205) self.TrayMenu();
-                else if (lParam == 0x203) self.ShowSettings();
+                else if (lParam == 0x203 && !self.active) self.OpenOverview();
                 else if (lParam == 0x405) { self.ShowSettings(); self.ShowSettingsPage(5); self.OpenUpdates(); }
                 return 0;
             }

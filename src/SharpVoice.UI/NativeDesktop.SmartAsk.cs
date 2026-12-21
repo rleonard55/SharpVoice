@@ -9,6 +9,7 @@ public sealed partial class NativeDesktop
     {
         StartToolsWindow("smartask", "Smart Ask AI");
         Win32.ShowWindow(toolsList, 0);
+        AddOverviewNavigation();
         Win32.SetWindowTextW(toolsNotice, "Show question answers in a response pill. Choose speech and response length separately.");
         ToolCombo("SmartAsk", "Smart Ask AI", 104, ["Off (Insert Every Result)", "On (Show Answers)"]);
         ToolCombo("AnswerSpeechEnabled", "Read Answers Aloud", 190, ["Off", "On"]);

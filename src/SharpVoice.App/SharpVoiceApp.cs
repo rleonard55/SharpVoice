@@ -655,17 +655,51 @@ internal sealed partial class SharpVoiceApp : IDisposable
                     return;
                 }
                 string result;
-                try { result = prepared.IsSnippet ? prepared.Text : instant ? RefinementPolicy.Instant(prepared.Text, activeConfig.Mode == "auto" ? PromptTemplates.DetectMode(destination.ProcessName) : activeConfig.Mode) : skipCleanup ? prepared.Text : await refiner.RefineAsync(prepared.Text, destination.ProcessName, activeConfig, text => Ui(() => desktop.SetPreview(text)), inferenceTimeout.Token, selection?.Text, askAi: activeMode == VoiceMode.AskAi, forceCleanup: true, answerConversation: askBefore is null ? null : AnswerConversation.From(askBefore, selection?.Text), timing: value => localTiming = value);
-                    if (!prepared.IsSnippet && activeMode == VoiceMode.Dictation && selection is null) result = WritingTools.Correct(result, activeConfig.Dictionary); }
+                var original = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Action requestOriginal = () => original.TrySetResult();
+                var usedOriginal = false;
+                Task? canceledCleanup = null;
+                try
+                {
+                    if (prepared.IsSnippet || (!instant && skipCleanup)) result = prepared.Text;
+                    else if (instant) result = RefinementPolicy.Instant(prepared.Text, activeConfig.Mode == "auto" ? PromptTemplates.DetectMode(destination.ProcessName) : activeConfig.Mode);
+                    else
+                    {
+                        var canSkip = activeMode == VoiceMode.Dictation && selection is null && activeConfig.Backend != "none";
+                        if (canSkip) Ui(() => desktop.UseOriginalRequested = requestOriginal);
+                        var cleanup = refiner.RefineAsync(prepared.Text, destination.ProcessName, activeConfig,
+                            text => Ui(() => { if (!original.Task.IsCompleted) desktop.SetPreview(text); }),
+                            inferenceTimeout.Token, selection?.Text, askAi: activeMode == VoiceMode.AskAi, forceCleanup: true,
+                            answerConversation: askBefore is null ? null : AnswerConversation.From(askBefore, selection?.Text), timing: value => localTiming = value);
+                        usedOriginal = canSkip && await Task.WhenAny(cleanup, original.Task) == original.Task;
+                        if (usedOriginal)
+                        {
+                            canceledCleanup = Task.WhenAll(inferenceTimeout.CancelAsync(), cleanup);
+                            result = transcript;
+                        }
+                        else result = await cleanup;
+                    }
+                    if (!usedOriginal && !prepared.IsSnippet && activeMode == VoiceMode.Dictation && selection is null)
+                        result = WritingTools.Correct(result, activeConfig.Dictionary);
+                }
                 catch { Ui(() => desktop.SetPreview(transcript, retain: true)); throw; }
-                ct.ThrowIfCancellationRequested();
-                if (askLease is not null && !CompleteAskTurn(askLease, result, "Ready · Not Inserted")) throw new OperationCanceledException();
-                Ui(() => { desktop.SetPreview(result, retain: true); UpdateHistory(entry.Id, result, "Ready · Not Yet Pasted"); });
-                insertingAt = turnaround.Elapsed.TotalMilliseconds;
-                await environment.Insert(result, destination, activeConfig.Injection, TextInjector.RemainingDelay(activeConfig, turnaround.ElapsedMilliseconds), ct, selection);
-                var insertionTime = CompletedTiming();
-                Ui(() => { desktop.PlayInsertionSuccess(); UpdateHistory(entry.Id, result, prepared.IsSnippet ? "Snippet Inserted" : "Inserted"); });
-                Ui(() => desktop.SetStatus("Inserted in " + insertionTime + (skipCleanup ? " · AI cleanup skipped · " : " · ") + ReadyText()));
+                finally { Ui(() => { if (desktop.UseOriginalRequested == requestOriginal) desktop.UseOriginalRequested = null; }); }
+                try
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (askLease is not null && !CompleteAskTurn(askLease, result, "Ready · Not Inserted")) throw new OperationCanceledException();
+                    Ui(() => { desktop.SetPreview(result, retain: true); UpdateHistory(entry.Id, result, "Ready · Not Yet Pasted"); });
+                    insertingAt = turnaround.Elapsed.TotalMilliseconds;
+                    await environment.Insert(result, destination, activeConfig.Injection, TextInjector.RemainingDelay(activeConfig, turnaround.ElapsedMilliseconds), ct, selection);
+                    var insertionTime = CompletedTiming();
+                    Ui(() => { desktop.PlayInsertionSuccess(); UpdateHistory(entry.Id, result, usedOriginal ? "Original Inserted" : prepared.IsSnippet ? "Snippet Inserted" : "Inserted"); });
+                    Ui(() => desktop.SetStatus("Inserted in " + insertionTime + (skipCleanup ? " · AI cleanup skipped · " : " · ") + ReadyText()));
+                }
+                finally
+                {
+                    // Restore the user's text immediately. Drain the canceled provider before disposing its token.
+                    if (canceledCleanup is not null) await canceledCleanup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
             }
             catch (OperationCanceledException) { Ui(() => { if (historyId is Guid canceled) UpdateHistory(canceled, null, "Canceled"); desktop.SetRecording(false); desktop.SetStatus(activeMode == VoiceMode.AskAi ? "Request cancelled or timed out. Your spoken request is retained." : "Dictation cancelled or timed out. Any completed transcript is retained."); }); }
             catch (Exception ex) { Ui(() => { if (historyId is Guid failed) UpdateHistory(failed, null, "Failed · Text Retained", ex.Message); desktop.SetRecording(false); desktop.SetStatus(ex.Message, true, isError: true, warningSound: true); }); }

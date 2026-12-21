@@ -311,7 +311,8 @@ public sealed partial class NativeDesktop
                 result = 1; return true;
             }
             var enabled = (draw->State & 4) == 0;
-            var primary = draw->Id is 101 or 4803 or 4702;
+            var primary = draw->Id is 101 or 4803 or 4702 or 4509 or 4512 or 4920;
+            primary |= (toolsKind, draw->Id) is ("overview", 4910) or ("presets", 4911) or ("smartask", 4915);
             var pressed = (draw->State & 1) != 0;
             Rounded(draw->Dc, box, !enabled ? borderBrush : primary ? hot ? accentHover : accent : hot ? accent : borderBrush, 12);
             if (!primary || !enabled) { box.Left++; box.Right--; box.Top++; box.Bottom--; Rounded(draw->Dc, box, pressed || hot ? selectionBrush : inputBackground, 8); }

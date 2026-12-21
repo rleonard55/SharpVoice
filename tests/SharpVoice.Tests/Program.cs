@@ -301,6 +301,7 @@ if (args is ["--embedded-smoke"])
 }
 
 if (args is ["--windows-updates-smoke"]) { WindowsHelpSmoke.Run(updatesOnly: true); return 0; }
+if (args is ["--windows-design-smoke"]) { WindowsHelpSmoke.Run(designOnly: true); return 0; }
 if (args is ["--windows-help-smoke"]) { WindowsHelpSmoke.Run(); return 0; }
 if (args is ["--windows-help-smoke", var helpOutput]) { WindowsHelpSmoke.Run(helpOutput); return 0; }
 

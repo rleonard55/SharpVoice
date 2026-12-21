@@ -3,6 +3,39 @@ using SharpVoice.UI;
 
 internal static partial class WindowsHelpSmoke
 {
+    private static void CheckDesign(NativeDesktop desktop)
+    {
+        static void Check(bool value, string message) { if (!value) throw new Exception(message); }
+        void Click(int id) => Win32.SendMessageW(desktop.ToolsWindow, 0x111, (nuint)id, Win32.GetDlgItem(desktop.ToolsWindow, id));
+        desktop.OpenOverview();
+        Check(desktop.ToolField("OverviewText") != 0 && desktop.ToolField("OverviewTiming") != 0, "Overview is missing its results.");
+        Click(4911);
+        var preset = desktop.ToolField("Preset");
+        var recognition = desktop.ToolField("Recognition");
+        Check(preset != 0 && recognition != 0, "Missing independent dictation preferences.");
+        Win32.SendMessageW(preset, 0x14E, 1, 0);
+        Win32.SendMessageW(recognition, 0x14E, 0, 0);
+        SharpVoice.Core.AppConfig? saved = null;
+        desktop.ConfigChanged = next => saved = next;
+        Click(4920);
+        Check(saved is { CleanupLevel: "smart", FastTranscription: false }, "Changing cleanup changed full-context recognition.");
+        Click(4913);
+        Check(Win32.GetDlgItem(desktop.ToolsWindow, 4305) != 0 && Win32.GetDlgItem(desktop.ToolsWindow, 4306) != 0, "Missing History actions.");
+        Click(4910);
+        desktop.OpenConversationRequested = () => desktop.ShowAnswer("Fixture answer", "Local model");
+        Click(4912);
+        var input = Win32.GetDlgItem(desktop.AnswerWindow, 4511);
+        var voice = Win32.GetDlgItem(desktop.AnswerWindow, 4509);
+        Check(Win32.IsWindowVisible(input) != 0, "Ask AI reply field missing.");
+        Win32.GetWindowRect(input, out var box);
+        Win32.GetWindowRect(voice, out var button);
+        Check(box.Top - button.Bottom >= 16 && box.Bottom - box.Top >= 32, "Ask AI reply controls overlap or lack vertical spacing.");
+        desktop.SetAnswerReplyState(true);
+        Check(!desktop.IsAnswerReplyEnabled, "Concurrent replies allowed.");
+        desktop.HideAnswer();
+        Console.WriteLine("PASS Overview, presets, full-context recognition setting, History and Ask AI layout.");
+    }
+
     private static unsafe void CheckAnswer(NativeDesktop desktop, Action<ThemeColors> changeTheme, string? output)
     {
         static void Check(bool value, string message) { if (!value) throw new Exception(message); }
@@ -47,14 +80,14 @@ internal static partial class WindowsHelpSmoke
         desktop.AnswerVoiceRequested = () => voiceReplies++;
         desktop.AnswerReplyRequested = text => typedReply = text;
         void Click(int id) => Win32.SendMessageW(desktop.AnswerWindow, 0x111, (nuint)id, Win32.GetDlgItem(desktop.AnswerWindow, id));
-        Check(Win32.IsWindowVisible(Win32.GetDlgItem(desktop.AnswerWindow, 4511)) == 0, "Text fallback should stay tucked away until requested.");
+        Check(Win32.IsWindowVisible(Win32.GetDlgItem(desktop.AnswerWindow, 4511)) != 0, "Reply field should be immediately available.");
         Click(4509); Check(voiceReplies == 1, "Reply by Voice did not request a recording.");
         desktop.SetAnswerReplyState(true, arming: true); Click(4509);
         Check(voiceReplies == 2, "Arming recording cannot be canceled.");
         desktop.SetAnswerReplyState(true, recording: true); Click(4509);
         Check(voiceReplies == 3 && Text(Win32.GetDlgItem(desktop.AnswerWindow, 4509)) == "Stop Recording", "Voice reply cannot stop recording.");
         desktop.SetAnswerReplyState(true); Click(4509); Click(4510);
-        Check(voiceReplies == 3 && Win32.IsWindowVisible(Win32.GetDlgItem(desktop.AnswerWindow, 4511)) == 0, "Busy reply allowed duplicate recording or typing.");
+        Check(voiceReplies == 3 && !desktop.IsAnswerReplyEnabled, "Busy reply allowed duplicate recording or typing.");
         desktop.SetAnswerReplyState(false); Click(4510);
         Check(Win32.IsWindowVisible(Win32.GetDlgItem(desktop.AnswerWindow, 4511)) != 0 && GetFocus() == Win32.GetDlgItem(desktop.AnswerWindow, 4511), "Type Reply did not reveal and focus its input.");
         Win32.SetWindowTextW(Win32.GetDlgItem(desktop.AnswerWindow, 4511), "Dallas"); Click(4512);

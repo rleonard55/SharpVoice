@@ -31,6 +31,11 @@ public sealed partial class NativeDesktop
 
     private bool HandleHudInteraction(uint message)
     {
+        if (message is 0xA5 or 0x205 && UseOriginalRequested is { } useOriginal)
+        {
+            useOriginal();
+            return true;
+        }
         if (message == 0x231) { hudMoving = true; Win32.KillTimer(hudWindow, 2); return true; } // WM_ENTERSIZEMOVE
         if (message == 0x232) // WM_EXITSIZEMOVE
         {
@@ -117,16 +122,17 @@ public sealed partial class NativeDesktop
     }
     public void SetEditingSelection(bool value) { editingSelection = value; Win32.InvalidateRect(hudWindow, 0, 0); }
     private string HudTitle => feedback.State == MicrophoneState.Error ? "Needs attention"
-        : feedback.State == MicrophoneState.Recording ? voiceMode == VoiceMode.AskAi ? "Listening" : editingSelection ? "Listening" : "Listening"
+        : feedback.State == MicrophoneState.Recording ? voiceMode == VoiceMode.AskAi ? "Ask AI" : editingSelection ? "Editing" : "Listening"
         : status.StartsWith("Finalizing", StringComparison.Ordinal) ? "Finalizing"
         : status.StartsWith("Transcribing", StringComparison.Ordinal) ? "Transcribing"
         : status.StartsWith("Answering", StringComparison.Ordinal) ? "Thinking"
         : status.StartsWith("Refining", StringComparison.Ordinal) ? editingSelection ? "Editing selection" : "Polishing"
         : status.StartsWith("Finishing", StringComparison.Ordinal) ? "Finishing"
-        : status.StartsWith("Inserted", StringComparison.Ordinal) ? voiceMode == VoiceMode.AskAi ? "Done" : editingSelection ? "Done" : "Done"
+        : status.StartsWith("Inserted", StringComparison.Ordinal) ? "Done"
         : status.Contains("ancell", StringComparison.OrdinalIgnoreCase) ? "Cancelled"
         : status.Contains("Ready", StringComparison.Ordinal) ? "Ready" : Short(status, 42);
     private string HudDetail => feedback.State == MicrophoneState.Error ? Short(status, 500)
+        : UseOriginalRequested is not null ? "Right-click this pill to use the original transcript now"
         : feedback.State == MicrophoneState.Recording && !string.IsNullOrWhiteSpace(liveDraft) ? "Live Draft · " + TranscriptDraft.Tail(liveDraft, 88)
         : string.IsNullOrWhiteSpace(hudPreview) ? feedback.State == MicrophoneState.Recording ? voiceMode == VoiceMode.AskAi ? HudConfig.RecordingGesture == "toggle" ? "Speak a request · press again for the answer" : "Speak a request · release for the answer" : editingSelection ? HudConfig.RecordingGesture == "toggle" ? "Describe the changes · press again to apply" : "Describe the changes · release to apply" : HudConfig.RecordingGesture == "toggle" ? "Press the shortcut again when you’re finished" : "Release the keys when you’re finished" : "Your voice. Your words." : Short(hudPreview, 500);
     private static string Short(string text, int length)

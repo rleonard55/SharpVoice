@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version (for example 1.0.2)
+        description: Release version (for example 1.1.0)
         required: true
-        default: 1.0.2
+        default: 1.1.0
   push:
     tags: ['v*']
 
@@ -50,8 +50,12 @@ jobs:
         if: env.SHARPVOICE_SKIP_RELEASE != 'true'
         shell: pwsh
         run: ./scripts/Build-Release.ps1 -Version $env:SHARPVOICE_VERSION
+      - name: Test native Overview, dictation presets, history and Ask AI layout
+        if: env.SHARPVOICE_SKIP_RELEASE != 'true'
+        shell: pwsh
+        run: ./.build-cache/windows/bin/SharpVoice.Tests/release/SharpVoice.Tests.exe --windows-design-smoke
       - name: Verify four Edge voices with synthetic text
-        if: env.SHARPVOICE_SKIP_RELEASE != 'true' && env.SHARPVOICE_VERSION == '1.0.2'
+        if: env.SHARPVOICE_SKIP_RELEASE != 'true' && env.SHARPVOICE_VERSION == '1.1.0'
         shell: pwsh
         run: ./.build-cache/windows/bin/SharpVoice.Tests/release/SharpVoice.Tests.exe --edge-live-smoke
       - name: Test isolated installer and upgrade lifecycle

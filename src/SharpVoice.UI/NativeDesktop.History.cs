@@ -29,8 +29,11 @@ public sealed partial class NativeDesktop
         ToolEdit("RetryModel", "Retry Model ID (Auto or an Exact ID from Your Account)", 568);
         ToolButton("Delete Entry", 4301, 24, 596, 112);
         ToolButton("Clear All", 4302, 148, 596, 112);
-        historyRetryButton = ToolButton("Retry With Model", 4303, 288, 636, 230);
-        ToolButton("Copy Result", 4304, 540, 636, 230);
+        historyRetryButton = ToolButton("Retry With Model", 4303, 288, 636, 168);
+        ToolButton("Copy Original", 4305, 468, 636, 164);
+        ToolButton("Copy Result", 4304, 644, 636, 164);
+        ToolButton("Compare wording", 4306, 288, 692, 168);
+        ToolButton("Overview", 4910, 468, 692, 164);
         ToolButton("Close", 4205, 640, 692, 168);
         ToolControl("STATIC", config.PersistHistory ? "Text history is saved locally, encrypted for this Windows user." : "Text-only session history · Cleared when SharpVoice exits.", 0, 24, 650, 238, 65);
         selectedHistory = null; RefreshHistoryList(); FinishToolsWindow();
@@ -72,6 +75,34 @@ public sealed partial class NativeDesktop
                 break;
             case 4302: CancelHistoryRetry(); ClearHistoryRequested?.Invoke(); selectedHistory = null; RefreshHistoryList(); break;
             case 4303: RequestHistoryRetry(); break;
+            case 4306:
+                var row = historyRows.FirstOrDefault(e => e.Id == selectedHistory);
+                if (row is not null)
+                {
+                    var before = !row.AskAi && row.SourceText is not null ? row.SourceText : row.Transcript;
+                    if (row.Result.Length == 0 || before == row.Result)
+                    {
+                        Win32.SetWindowTextW(toolsNotice, row.Result.Length == 0 ? "No result to compare yet." : "The wording is identical.");
+                        break;
+                    }
+                    var prefix = 0;
+                    var common = Math.Min(before.Length, row.Result.Length);
+                    while (prefix < common && before[prefix] == row.Result[prefix]) prefix++;
+                    var suffix = 0;
+                    while (suffix < common - prefix && before[^(suffix+1)] == row.Result[^(suffix+1)]) suffix++;
+                    // Select the changed span in both read-only fields. The underlying text remains available to copy.
+                    foreach (var (key, length) in new[] { ("Before", before.Length), ("After", row.Result.Length) })
+                    {
+                        Win32.SendMessageW(toolFields[key], 0xB1, (nuint)prefix, length - suffix);
+                        Win32.SendMessageW(toolFields[key], 0xB7, 0, 0);
+                    }
+                    Win32.SetWindowTextW(toolsNotice, "Changed passage selected in Before and After.");
+                }
+                break;
+            case 4305:
+                var original = historyRows.FirstOrDefault(e => e.Id == selectedHistory);
+                if (original is not null) TextInjector.SetClipboardText(original.Transcript, toolsWindow);
+                break;
             case 4304:
                 var entry = historyRows.FirstOrDefault(e => e.Id == selectedHistory);
                 if (entry is not null) { TextInjector.SetClipboardText(entry.Result.Length == 0 ? entry.Transcript : entry.Result, toolsWindow); Win32.SetWindowTextW(toolsNotice, "Copied. Paste into the control you choose."); }
@@ -88,6 +119,8 @@ public sealed partial class NativeDesktop
     {
         if (toolsKind != "history" || toolsWindow == 0 || historyRetryButton == 0) return;
         var busy = historyRetryCancellation is not null;
+        Win32.EnableWindow(Win32.GetDlgItem(toolsWindow, 4306), selectedHistory is null ? 0 : 1);
+        Win32.EnableWindow(Win32.GetDlgItem(toolsWindow, 4305), selectedHistory is null ? 0 : 1);
         Win32.EnableWindow(Win32.GetDlgItem(toolsWindow, 4301), selectedHistory is null ? 0 : 1);
         Win32.EnableWindow(Win32.GetDlgItem(toolsWindow, 4304), selectedHistory is null ? 0 : 1);
         Win32.EnableWindow(Win32.GetDlgItem(toolsWindow, 4302), historyRows.Length == 0 ? 0 : 1);

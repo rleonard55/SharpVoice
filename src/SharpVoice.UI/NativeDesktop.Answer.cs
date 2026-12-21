@@ -21,7 +21,7 @@ public sealed partial class NativeDesktop
     public Action? ClearConversationsRequested { get; set; }
     private string answerConversationId = "";
     private nint answerWindow, answerText, answerModel, answerStatus, answerInput, answerVoice, answerSend;
-    private string answerContent = "";
+    private string answerContent = "", answerDisplayText = "";
     private readonly List<nint> answerControls = [];
     private readonly Dictionary<nint, int> answerButtons = [];
     internal nint AnswerWindow => answerWindow;
@@ -52,7 +52,7 @@ public sealed partial class NativeDesktop
         if (!AnswerDraftVisible) return;
         AnswerDraftVisible = false;
         EnableAnswerActions(true);
-        Win32.SetWindowTextW(answerText, answerContent);
+        Win32.SetWindowTextW(answerText, answerDisplayText);
         if (!draftIsReply)
         {
             StopAnswerClickObservation();
@@ -65,8 +65,8 @@ public sealed partial class NativeDesktop
         if (answerWindow == 0)
         {
             Win32.SystemParametersInfoW(0x30, 0, out var work, 0);
-            answerWindow = Create(0x88, "SharpVoice.Native", "SharpVoice · Answer", 0x80000000, Math.Max(work.Left, (work.Right + work.Left - 620) / 2), Math.Max(work.Top, work.Bottom - 510), 620, 434, 0, 0);
-            var region = CreateRoundRectRgn(0, 0, 621, 435, 44, 44);
+            answerWindow = Create(0x88, "SharpVoice.Native", "SharpVoice · Answer", 0x80000000, Math.Max(work.Left, (work.Right + work.Left - 620) / 2), Math.Max(work.Top, work.Bottom - 552), 620, 484, 0, 0);
+            var region = CreateRoundRectRgn(0, 0, 621, 485, 44, 44);
             if (region != 0 && SetWindowRgn(answerWindow, region, 1) == 0) Win32.DeleteObject(region);
             nint Item(string kind, string label, uint style, int x, int y, int width, int height, int id)
             {
@@ -81,24 +81,25 @@ public sealed partial class NativeDesktop
             }
             var heading = Item("STATIC", "Answer", 0, 24, 16, 380, 26, 4507); Win32.SendMessageW(heading, 0x30, (nuint)hudTitleFont, 1);
             answerModel = Item("STATIC", "", 2, 420, 19, 174, 20, 4508); Win32.SendMessageW(answerModel, 0x30, (nuint)hudModelFont, 1);
-            answerText = Item("EDIT", "", 0x00A11844, 24, 55, 572, 180, 4500);
+            answerText = Item("EDIT", "", 0x00A11844, 24, 60, 572, 188, 4500);
             Win32.SendMessageW(answerText, 0xD3, 3, (8 << 16) | 8);
-            answerStatus = Item("STATIC", "", 0, 24, 243, 572, 24, 4506); Win32.SendMessageW(answerStatus, 0x30, (nuint)hudPreviewFont, 1);
-            answerVoice = Item("BUTTON", "Reply by Voice", 0x1000B, 24, 274, 210, 34, 4509);
-            Item("BUTTON", "Type Reply", 0x1000B, 246, 274, 164, 34, 4510);
-            Item("BUTTON", "Conversations", 0x1000B, 422, 274, 174, 34, 4513);
-            answerInput = Item("EDIT", "", 0x00811080, 24, 318, 448, 32, 4511);
+            answerStatus = Item("STATIC", "", 0, 24, 258, 572, 24, 4506); Win32.SendMessageW(answerStatus, 0x30, (nuint)hudPreviewFont, 1);
+            answerVoice = Item("BUTTON", "Reply by Voice", 0x1000B, 24, 300, 210, 34, 4509);
+            Item("BUTTON", "Type Reply", 0x1000B, 246, 300, 164, 34, 4510);
+            Item("BUTTON", "Conversations", 0x1000B, 422, 300, 174, 34, 4513);
+            answerInput = Item("EDIT", "", 0x00811080, 24, 368, 448, 36, 4511);
             Win32.SendMessageW(answerInput, 0xC5, 4000, 0); Win32.SendMessageW(answerInput, 0xD3, 3, (8 << 16) | 8);
-            answerSend = Item("BUTTON", "Send", 0x1000B, 484, 318, 112, 32, 4512);
+            answerSend = Item("BUTTON", "Send", 0x1000B, 484, 368, 112, 36, 4512);
             (string Label, int Id)[] actions = [("Speech: On", 4514), ("Replay", 4502), ("Copy", 4503), ("Close", 4505), ("Stop", 4501)];
             for (var i = 0; i < actions.Length; i++)
             {
-                Item("BUTTON", actions[i].Label, 0x1000B, 24 + i * 116, 374, 108, 34, actions[i].Id);
+                Item("BUTTON", actions[i].Label, 0x1000B, 24 + i * 116, 424, 108, 34, actions[i].Id);
             }
         }
-        answerContent = text;
+        answerContent = answerDisplayText = text;
         Win32.SetWindowTextW(answerText, text); Win32.SetWindowTextW(answerModel, model); Win32.SetWindowTextW(answerStatus, config.AnswerSpeechEnabled ? "Answer Ready" : "Speech Off · Answer Ready");
-        Win32.SetWindowTextW(answerInput, ""); SetAnswerReplyState(false); ShowAnswerTyping(false);
+        Win32.SetWindowTextW(answerInput, ""); SetAnswerReplyState(false);
+        Win32.ShowWindow(answerInput, 5); Win32.ShowWindow(answerSend, 5);
         SetAnswerSpeechEnabled(config.AnswerSpeechEnabled);
         StartAnswerClickObservation();
         ApplyTheme();
@@ -115,6 +116,14 @@ public sealed partial class NativeDesktop
         answerConversationId = view.Id;
         if (answerWindow != 0) Win32.SetWindowTextW(Win32.GetDlgItem(answerWindow, 4507), Short(view.Title, 35));
         if (answerWindow != 0) Win32.SetWindowTextW(answerWindow, "SharpVoice · " + view.Title);
+        if (answerWindow != 0 && view.Turns.Length > 1 && !AnswerDraftVisible)
+        {
+            var conversation = string.Join("\r\n\r\n", view.Turns.TakeLast(12).Select(t => $"You  ·  {t.Request}\r\nSharpVoice  ·  {t.Response}"));
+            answerDisplayText = conversation;
+            Win32.SetWindowTextW(answerText, conversation);
+            Win32.SendMessageW(answerText, 0xB1, (nuint)conversation.Length, conversation.Length);
+            Win32.SendMessageW(answerText, 0xB7, 0, 0);
+        }
     }
     public void SetAnswerReplyState(bool busy, bool recording = false, bool arming = false)
     {
@@ -123,6 +132,7 @@ public sealed partial class NativeDesktop
         Win32.EnableWindow(answerVoice, !busy || recording || arming ? 1 : 0);
         foreach (var id in new[] { 4502, 4510, 4511, 4512 }) Win32.EnableWindow(Win32.GetDlgItem(answerWindow, id), busy ? 0 : 1);
     }
+    internal bool IsAnswerReplyEnabled => HoverIsWindowEnabled(answerInput) != 0;
     private void ShowAnswerTyping(bool show)
     {
         Win32.ShowWindow(answerInput, show ? 5 : 0); Win32.ShowWindow(answerSend, show ? 5 : 0);
@@ -134,7 +144,7 @@ public sealed partial class NativeDesktop
         StopAnswerClickObservation();
         Win32.ShowWindow(answerWindow, 0); ClearControlHover(); AnswerClosed?.Invoke();
         ClearAnswerDraft();
-        answerContent = ""; Win32.SetWindowTextW(answerText, "");
+        answerContent = answerDisplayText = ""; Win32.SetWindowTextW(answerText, "");
         Win32.SetWindowTextW(answerInput, "");
     }
     private bool HandleAnswerMessage(nint hwnd, uint message, nuint wParam)

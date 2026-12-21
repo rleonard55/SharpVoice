@@ -59,7 +59,7 @@ public sealed partial class NativeDesktop
     private void ToolEdit(string key, string label, int y, int height = 31, bool multiline = false, bool readOnly = false)
     {
         ToolControl("STATIC", label, 0, 288, y, 520, 24);
-        toolFields[key] = ToolControl("EDIT", "", (multiline ? 0x00A11044u : 0x10080u) | (readOnly ? 0x800u : 0), 288, y + 26, 520, height);
+        toolFields[key] = ToolControl("EDIT", "", (multiline ? 0x00A11044u : 0x10080u) | (readOnly ? 0x900u : 0), 288, y + 26, 520, height);
     }
     private unsafe void ToolCombo(string key, string label, int y, string[] options)
     {
@@ -220,6 +220,13 @@ public sealed partial class NativeDesktop
             if (notification == 0) switch (id)
             {
                 case 2: case 4205: CloseTools(); break;
+                case 4910: OpenOverview(); break;
+                case 4911: OpenOverview(presets: true); break;
+                case 4912: OpenConversation(); break;
+                case 4915: OpenSmartAsk(); break;
+                case 4913: OpenHistory(); break;
+                case 4914: CloseTools(); ShowSettings(); break;
+                case 4920: SaveDictationPreset(); break;
                 case 4201: ClearRuleFields(); break;
                 case 4202: RemoveRule(); break;
                 case 4203: UpdateRule(); break;

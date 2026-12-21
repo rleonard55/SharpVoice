@@ -28,7 +28,7 @@ public sealed unsafe partial class Direct2DHud : IDisposable
             var badge = new RoundedRect { Rect = new(18, height / 2f - 18, 54, height / 2f + 18), RadiusX = 18, RadiusY = 18 };
             SetColor(theme.Selection);
             ((delegate* unmanaged[Stdcall]<nint, RoundedRect*, nint, void>)Slot(target, 19))(target, &badge, brush);
-            SetColor(recording ? (uint)0x005050EF : theme.Accent);
+            SetColor(recording ? theme.Success : theme.Accent);
             Text("\uE720", iconFormat, new(27, height / 2f - 12, 51, height / 2f + 14));
             SetColor(theme.Text);
             Text(status, titleFormat, new(68, 14, 198, 36));
@@ -37,7 +37,7 @@ public sealed unsafe partial class Direct2DHud : IDisposable
             SetColor(theme.Text);
             var live = recording && preview.StartsWith("Live Draft", StringComparison.Ordinal);
             Text(preview, previewFormat, new(68, 40, width - (live ? 66 : 94), 76));
-            SetColor(theme.Accent);
+            SetColor(recording ? theme.Success : theme.Accent);
             for (var i = 0; i < (live ? 5 : 9); i++)
             {
                 var value = levels.Length == 0 ? 0 : levels[(index + i * Math.Max(1, levels.Length / 9)) % levels.Length];

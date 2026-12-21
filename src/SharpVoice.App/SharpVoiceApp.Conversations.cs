@@ -13,6 +13,7 @@ internal sealed partial class SharpVoiceApp
     {
         conversations.Changed += () => desktop.Post(PublishWorkspace);
         desktop.ReadConversations = () => conversations.List(GeneralScope(answer?.Settings ?? config));
+        desktop.OpenConversationRequested = () => ChangeNativeConversation(() => OpenNativeConversation(conversations.Active(GeneralScope(config))));
         desktop.NewConversationRequested = () => ChangeNativeConversation(() => OpenNativeConversation(conversations.New(GeneralScope(config))));
         desktop.ConversationSelected = id => ChangeNativeConversation(() =>
         {

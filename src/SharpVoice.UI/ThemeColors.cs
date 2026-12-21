@@ -7,7 +7,7 @@ public sealed record ThemeColors(bool Dark, uint Background, uint Surface, uint 
 {
     private static uint Rgb(uint rgb) => ((rgb & 255) << 16) | (rgb & 0xFF00) | (rgb >> 16);
     public static ThemeColors Light { get; } = new(false, Rgb(0xFAFBFE), Rgb(0xFFFFFF), Rgb(0xFFFFFF), Rgb(0x242637), Rgb(0x62697D), Rgb(0x5855DB), Rgb(0xEEECFC), Rgb(0xD7DBE7), Rgb(0xFFFFFF));
-    public static ThemeColors DarkTheme { get; } = new(true, Rgb(0x20232F), Rgb(0x272B39), Rgb(0x222633), Rgb(0xF3F3FB), Rgb(0xB1B5C8), Rgb(0x5855DB), Rgb(0x38344E), Rgb(0x42475A), Rgb(0xFFFFFF));
+    public static ThemeColors DarkTheme { get; } = new(true, Rgb(0x0D0E13), Rgb(0x242631), Rgb(0x16171D), Rgb(0xF8F8FF), Rgb(0xCCCCD8), Rgb(0xC7BFFF), Rgb(0x363148), Rgb(0x838695), Rgb(0x1C1535));
     public uint Header => Rgb(Dark ? 0x284DB8u : 0x3048B2u);
     public uint HeaderShade(float position, float waveOpacity = 0)
     {
@@ -21,7 +21,7 @@ public sealed record ThemeColors(bool Dark, uint Background, uint Surface, uint 
     }
     public uint HeaderText => Rgb(0xFFFFFF);
     public uint Indigo => Rgb(Dark ? 0xB3ABFFu : 0x5855DBu);
-    public uint Success => Rgb(Dark ? 0x70D9BAu : 0x087C65u);
+    public uint Success => Rgb(Dark ? 0x7AFBD9u : 0x087C65u);
     public uint Warning => Rgb(Dark ? 0xF5C77Eu : 0x8B580Bu);
     public uint Danger => Rgb(Dark ? 0xFFA0A0u : 0xA02232u);
     public uint TabAccent(int index) => Rgb(index switch
