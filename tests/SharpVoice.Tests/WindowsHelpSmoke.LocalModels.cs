@@ -43,7 +43,7 @@ internal static partial class WindowsHelpSmoke
         Check(Text(1017).Contains("50%") && Win32.SendMessageW(Item(1026), 0x408, 0, 0) == 50, "Byte progress and native bar disagree.");
         Page(0); Check(!token.IsCancellationRequested, "Navigation canceled a background download."); Page(1);
         Win32.SendMessageW(window, 0x10, 0, 0); Check(!token.IsCancellationRequested, "Closing Settings canceled a background download.");
-        Win32.ShowWindow(window, 4);
+        Win32.ShowWindow(desktop.SettingsShell, 4);
         desktop.SetActive(true); Check(!token.IsCancellationRequested, "Dictation canceled the background download."); desktop.SetActive(false);
         progress(new(model.Id, LocalModelStage.Verifying, model.SizeBytes / 2, model.SizeBytes)); Pump();
         Check(Text(1017).Contains("Verifying SHA-256"), "Verification did not have distinct progress.");

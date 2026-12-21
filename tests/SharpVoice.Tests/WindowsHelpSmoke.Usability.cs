@@ -27,7 +27,7 @@ internal static partial class WindowsHelpSmoke
         desktop.CanMonitorInput = () => false;
         desktop.Initialize(showSettings: false, integrateShell: false, audioFeedback: false);
         var window = desktop.SettingsHandle;
-        Win32.ShowWindow(window, 4);
+        Win32.ShowWindow(desktop.SettingsShell, 4);
         if (scenario == "keyboard")
         {
             var applied = 0;
@@ -36,9 +36,10 @@ internal static partial class WindowsHelpSmoke
             Win32.SendMessageW(button, 0x100, 13, 0);
             Win32.SendMessageW(button, 0x101, 13, 0);
             if (applied != 1) throw new Exception("Enter on Apply Settings did not activate exactly once.");
+            Win32.ShowWindow(desktop.SettingsShell, 0);
             Win32.SendMessageW(button, 0x100, 13, 0);
             if (applied != 1) throw new Exception("Hidden Settings accepted a keyboard action.");
-            Win32.ShowWindow(window, 4);
+            Win32.ShowWindow(desktop.SettingsShell, 4);
             Win32.EnableWindow(button, 0);
             Win32.SendMessageW(button, 0x100, 32, 0);
             if (applied != 1) throw new Exception("Disabled Settings action accepted Space.");

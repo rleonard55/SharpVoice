@@ -9,7 +9,6 @@ public sealed partial class NativeDesktop
     {
         StartToolsWindow("smartask", "Smart Ask AI");
         Win32.ShowWindow(toolsList, 0);
-        AddOverviewNavigation();
         Win32.SetWindowTextW(toolsNotice, "Show question answers in a response pill. Choose speech and response length separately.");
         ToolCombo("SmartAsk", "Smart Ask AI", 104, ["Off (Insert Every Result)", "On (Show Answers)"]);
         ToolCombo("AnswerSpeechEnabled", "Read Answers Aloud", 190, ["Off", "On"]);
@@ -32,6 +31,6 @@ public sealed partial class NativeDesktop
         var verbosity = (int)Win32.SendMessageW(toolFields["AnswerVerbosity"], 0x147, 0, 0);
         if (verbosity is < 0 or > 2) throw new ArgumentException("Choose a response length.");
         var next = config with { AnswerSpeechEnabled = Win32.SendMessageW(toolFields["AnswerSpeechEnabled"], 0x147, 0, 0) == 1, AnswerVerbosity = new[] { "brief", "conversational", "detailed" }[verbosity], SmartAsk = Win32.SendMessageW(toolFields["SmartAsk"], 0x147, 0, 0) == 1, AnswerVoice = AnswerVoices.All[index] };
-        next.Validate(); ConfigChanged?.Invoke(next); config = next; SetAnswerSpeechEnabled(next.AnswerSpeechEnabled); CloseTools();
+        next.Validate(); ConfigChanged?.Invoke(next); config = next; SetAnswerSpeechEnabled(next.AnswerSpeechEnabled); Win32.SetWindowTextW(toolsNotice, "Preferences saved.");
     }
 }

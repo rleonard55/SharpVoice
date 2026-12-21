@@ -90,7 +90,7 @@ public sealed partial class NativeDesktop : IDisposable
         var instance = Win32.GetModuleHandleW(null);
         messageWindow = Create(0, "SharpVoice.Native", "SharpVoice", 0, 0, 0, 0, 0, 0, 0);
         Win32.SystemParametersInfoW(0x30, 0, out var area, 0);
-        settingsWindow = Create(0, "SharpVoice.Native", "SharpVoice · Settings", 0x00CA0000, Math.Max(area.Left, (area.Right - 740) / 2), Math.Max(area.Top, (area.Bottom - 800) / 2), 740, 800, 0, 0);
+        CreateSettingsShell(area);
         var pill = ResolvePillPosition(config.PillPosition ?? new((area.Right + area.Left - PillLayout.Width) / 2, area.Bottom - 136));
         // WS_EX_LAYERED | TOPMOST | TOOLWINDOW | NOACTIVATE; the pill accepts dragging.
         hudWindow = Create(0x08080088, "SharpVoice.Native", "SharpVoice HUD", 0x80000000, pill.X, pill.Y, PillLayout.Width, PillLayout.Height, 0, 0);
@@ -100,7 +100,7 @@ public sealed partial class NativeDesktop : IDisposable
         ApplyMicrophoneIcon();
         if (integrateShell) hook = new GlobalKeyboardHook(config.Hotkey, config.AskHotkey, mode => Post(() => { if (VoicePressed is not null) VoicePressed(mode); else Pressed?.Invoke(); }), () => Post(() => Released?.Invoke()), config.RecordingGesture == "toggle");
         ApplyTheme();
-        if (showSettings) ShowSettings();
+        if (showSettings) OpenOverview();
     }
 
     private unsafe void RegisterWindowClass()
@@ -187,7 +187,7 @@ public sealed partial class NativeDesktop : IDisposable
     {
         if (icons is null) return;
         var pair = icons[feedback.State];
-        foreach (var window in new[] { messageWindow, settingsWindow, hudWindow, toolsWindow, connectedWindow, setupWindow })
+        foreach (var window in new[] { messageWindow, settingsShell, settingsWindow, hudWindow, toolsWindow, connectedWindow, setupWindow })
         {
             if (window == 0) continue;
             Win32.SendMessageW(window, 0x80, 1, pair.Large); // WM_SETICON, ICON_BIG
@@ -235,7 +235,17 @@ public sealed partial class NativeDesktop : IDisposable
         }
     }
 
-    private void ShowSettings() { EnsureSettings(); ApplyTheme(); RequestModelsRefresh(); Win32.ShowWindow(settingsWindow, 5); RefreshInputMonitoring(); Win32.SetTimer(settingsWindow, 3, 100, 0); Win32.SetForegroundWindow(settingsWindow); }
+    private void ShowSettings()
+    {
+        ClearToolsPage();
+        EnsureSettings();
+        ApplyTheme();
+        RequestModelsRefresh();
+        Win32.ShowWindow(settingsWindow, 5);
+        ShowSettingsShell();
+        RefreshInputMonitoring();
+        Win32.SetTimer(settingsWindow, 3, 100, 0);
+    }
     private void CopyLast()
     {
         if (lastText.Length == 0) throw new InvalidOperationException("No completed transcript to copy yet.");
@@ -401,6 +411,7 @@ public sealed partial class NativeDesktop : IDisposable
                 Win32.SetBkColor((nint)wParam, field ? hot ? self.theme.Selection : self.theme.Field : inPage ? self.theme.Surface : self.theme.Background);
                 return field ? hot ? self.selectionBrush : self.inputBackground : inPage ? self.surfaceBrush : self.background;
             }
+            if (hwnd == self.settingsShell && self.HandleShellMessage(message, wParam)) return 0;
             if (self.HandleToolsMessage(hwnd, message, wParam, lParam)) return 0;
             if (hwnd == self.settingsWindow)
             {
@@ -469,8 +480,7 @@ public sealed partial class NativeDesktop : IDisposable
             if (setupWindow != 0 && Win32.IsWindowVisible(setupWindow) != 0 && Win32.IsDialogMessageW(setupWindow, message) != 0) continue;
             if (connectedWindow != 0 && Win32.IsWindowVisible(connectedWindow) != 0 && Win32.IsDialogMessageW(connectedWindow, message) != 0) continue;
             if (answerWindow != 0 && Win32.IsWindowVisible(answerWindow) != 0 && Win32.IsDialogMessageW(answerWindow, message) != 0) continue;
-            if (toolsWindow != 0 && Win32.IsDialogMessageW(toolsWindow, message) != 0) continue;
-            if (Win32.IsDialogMessageW(settingsWindow, message) != 0) continue;
+            if (Win32.IsWindowVisible(settingsShell) != 0 && Win32.IsDialogMessageW(settingsShell, message) != 0) continue;
             Win32.TranslateMessage(message);
             Win32.DispatchMessageW(message);
         }
@@ -485,7 +495,7 @@ public sealed partial class NativeDesktop : IDisposable
         HideAnswer(); HideConnected(); CancelConnectedDiscovery();
         if (connectedWindow != 0) Win32.DestroyWindow(connectedWindow);
         if (answerWindow != 0) Win32.DestroyWindow(answerWindow);
-        CloseTools();
+        ClearToolsPage();
         historyRetryCancellation?.Dispose(); historyRetryCancellation = null;
         CancelLocalDownloadCore(clear: false);
         localDownloadCancellation?.Dispose(); localDownloadCancellation = null;
@@ -495,7 +505,7 @@ public sealed partial class NativeDesktop : IDisposable
         DisposeHelp();
         Win32.Shell_NotifyIconW(2, ref tray);
         if (hudWindow != 0) { Win32.KillTimer(hudWindow, 1); Win32.KillTimer(hudWindow, 2); Win32.DestroyWindow(hudWindow); }
-        if (settingsWindow != 0) Win32.DestroyWindow(settingsWindow);
+        if (settingsShell != 0) Win32.DestroyWindow(settingsShell);
         if (messageWindow != 0) Win32.DestroyWindow(messageWindow);
         Win32.KillTimer(settingsWindow, 3);
         hudRenderer.Dispose();

@@ -69,7 +69,7 @@ internal static partial class WindowsHelpSmoke
         desktop.InputPreviewChanged = _ => previewChanges++;
         desktop.CanMonitorInput = () => false; // Isolate help actions from automatic Audio monitoring.
         desktop.SignInRequested = () => authRequests++;
-        Win32.ShowWindow(window, 4); // Offscreen; never activate the user's desktop.
+        Win32.ShowWindow(desktop.SettingsShell, 4); // Offscreen; never activate the user's desktop.
         for (var page = 0; page < ids.Length; page++)
         {
             Page(page);

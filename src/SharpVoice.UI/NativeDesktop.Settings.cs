@@ -187,7 +187,7 @@ public sealed partial class NativeDesktop
     {
         if (!settingsButtons.TryGetValue(message.Hwnd, out var id) || message.Message is not (0x100 or 0x101) || message.WParam is not (13 or 32)) return false;
         if (message.Message == 0x100 && ((long)message.LParam & (1L << 30)) == 0 && HoverIsWindowEnabled(message.Hwnd) != 0 && Win32.IsWindowVisible(message.Hwnd) != 0)
-            Win32.SendMessageW(settingsWindow, 0x111, (nuint)id, message.Hwnd);
+            Win32.SendMessageW(message.Hwnd, 0xF5, 0, 0); // BM_CLICK routes to the button's own parent.
         return true;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
@@ -353,7 +353,8 @@ public sealed partial class NativeDesktop
         config = next;
         RefreshModelHint();
         hook?.Configure(config.Hotkey, config.AskHotkey, config.RecordingGesture == "toggle");
-        CloseSettings();
+        if (setupInSettings) CloseSettings();
+        else Win32.SetWindowTextW(statusControl, "Settings saved.");
     }
     private void StartShortcutCapture(string field = "Hotkey")
     {
@@ -381,14 +382,14 @@ public sealed partial class NativeDesktop
     }
     private void CloseSettings()
     {
-        CloseTools();
+        ClearToolsPage();
         ClearControlHover();
         HideHelp();
         CancelConnectionTest();
         StopInputPreview();
         CancelShortcutCapture();
         Win32.KillTimer(settingsWindow, 3);
-        Win32.ShowWindow(settingsWindow, 0);
+        Win32.ShowWindow(settingsShell, 0);
         ResumeSetup();
     }
     private unsafe bool HandleSettingsMessage(uint message, nuint wParam, nint lParam)

@@ -96,7 +96,7 @@ internal static partial class WindowsHelpSmoke
         Win32.SetWindowTextW(Win32.GetDlgItem(window, 1028), "3");
         Win32.SendMessageW(window, 0x111, 101, Win32.GetDlgItem(window, 101));
         Check(saves == 4 && saved!.RecordingGesture == "toggle" && saved.SilenceStopSeconds == 3 && saved.PersistHistory, "New recording/history choices did not persist through Apply.");
-        Win32.ShowWindow(window, 4);
+        Win32.ShowWindow(desktop.SettingsShell, 4);
         desktop.ConfigChanged = originalSave;
         Console.WriteLine("PASS native writing-rule CRUD, draft cancel/validation, keyboard save, profiles, history comparison/retry/cancel/delete and both themes.");
     }

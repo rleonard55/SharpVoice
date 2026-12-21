@@ -43,7 +43,7 @@ internal static partial class WindowsSettingsSmoke
             Win32.SendMessageW(window, 0x4E, 1014, (nint)(&changed));
         }
         Tick(); Expect();
-        Win32.ShowWindow(window, 4); Tick(); Expect(true);
+        Win32.ShowWindow(desktop.SettingsShell, 4); Tick(); Expect(true);
         Tick(); Tick(); Expect(true);
         if (Win32.GetDlgItem(window, 111) != 0) throw new Exception("Manual preview button is still present.");
         Win32.SendMessageW(Win32.GetDlgItem(window, 1009), 0x14E, 0, 0); Tick(); Expect(true);
@@ -57,15 +57,15 @@ internal static partial class WindowsSettingsSmoke
         Tick(); Expect(true, false, true, false, true, false);
         Tick(); Tick(); Expect(true, false, true, false, true, false);
         available = true; Tick(); Expect(true, false, true, false, true, false, true);
-        Win32.ShowWindow(window, 0); Tick(); Expect(true, false, true, false, true, false, true, false);
-        Win32.ShowWindow(window, 4); Tick();
+        Win32.ShowWindow(desktop.SettingsShell, 0); Tick(); Expect(true, false, true, false, true, false, true, false);
+        Win32.ShowWindow(desktop.SettingsShell, 4); Tick();
         Win32.SendMessageW(window, 0x10, 0, 0);
         if (changes.Count != 10 || changes.Last()) throw new Exception("Closing Audio settings retained monitoring.");
         Tick(); if (changes.Count != 10) throw new Exception("Hidden timer restarted monitoring.");
-        Win32.ShowWindow(window, 4); Tick();
-        Win32.ShowWindow(window, 6); Tick();
+        Win32.ShowWindow(desktop.SettingsShell, 4); Tick();
+        Win32.ShowWindow(desktop.SettingsShell, 6); Tick();
         if (changes.Count != 12 || changes.Last()) throw new Exception("Minimized Settings retained microphone monitoring.");
-        Win32.ShowWindow(window, 9); Tick();
+        Win32.ShowWindow(desktop.SettingsShell, 9); Tick();
         if (changes.Count != 13 || !changes.Last()) throw new Exception("Restored Audio settings did not resume monitoring.");
         Win32.SendMessageW(window, 0x10, 0, 0);
         var attempts = 0;
@@ -73,7 +73,7 @@ internal static partial class WindowsSettingsSmoke
         {
             if (enabled) { attempts++; throw new InvalidOperationException("Simulated disconnected microphone."); }
         };
-        Win32.ShowWindow(window, 4); Tick(); Tick(); Tick();
+        Win32.ShowWindow(desktop.SettingsShell, 4); Tick(); Tick(); Tick();
         if (attempts != 1) throw new Exception("Unavailable microphone was retried on every timer tick.");
         available = false; Tick(); available = true; Tick();
         if (attempts != 2) throw new Exception("Monitoring did not permit retry after returning to idle.");
