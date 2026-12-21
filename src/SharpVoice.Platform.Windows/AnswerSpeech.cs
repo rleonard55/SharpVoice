@@ -15,6 +15,14 @@ public sealed class AnswerSpeech(Func<string, string, Action<string>, Cancellati
             var shortened = text.Length > 12_000;
             if (shortened) text = text[..(char.IsHighSurrogate(text[11_999]) ? 11_999 : 12_000)];
             var suffix = shortened ? " · First 12,000 characters" : "";
+            if (voice == SharpVoice.Core.AnswerVoices.WindowsDefault)
+            {
+                status("Reading with Windows voice…" + suffix);
+                await windowsEngine(text, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                status("Finished Reading · Windows Voice" + suffix);
+                return;
+            }
             var engine = "Edge Voice";
             try
             {

@@ -61,6 +61,7 @@ public sealed partial class NativeDesktop : IDisposable
         if (SettingsBuilt || settingsWindow == 0 || disposed) return;
         providerIcons = new ProviderIcons();
         BuildSettings();
+        SetUpdateView(updateView);
         Win32.SetWindowTextW(previewControl, lastText);
         UpdateHelp("Status", StatusHelp());
         if (lastTiming is not null) SetTurnaround(lastTiming);

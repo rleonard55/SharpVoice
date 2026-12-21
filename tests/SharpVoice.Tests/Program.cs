@@ -12,6 +12,7 @@ using SharpVoice.Refiner.Auth;
 using SharpVoice.Speech;
 using SharpVoice.UI;
 
+if (args is ["--answer-benchmark"]) { await AnswerStreamingChecks.Run(); return 0; }
 if (args is ["--pipeline-benchmark", var pipelineRoot, var pipelineAudio, var pipelineOutput]) { WindowsHelpSmoke.RunPipeline(pipelineRoot, pipelineAudio, pipelineOutput); return 0; }
 if (args is ["--compact-cleanup-benchmark"])
 {
@@ -917,6 +918,12 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Wake microphone callbacks cannot deadlock the UI idle check", WakeIdleChecks.CaptureDoesNotBlockIdle),
     ("Installed sign-in startup resolves the stable launcher across updates", ReleaseUpdateChecks.StableStartup),
     ("Fast transcription preferences survive save and reload", TurnaroundChecks.Preferences),
+    ("Windows readout bypasses Edge entirely", PerformanceChecks.WindowsVoice),
+    ("Smart Ask delivers a partial answer before the final SSE event", AnswerStreamingChecks.Run),
+    ("Block capture preserves 120 seconds and preview boundaries", PerformanceChecks.Buffers),
+    ("Live draft suppression, exact post-roll and cancellation", PerformanceChecks.VerifiedTail),
+    ("Cleanup levels, context, insertion delay and legacy settings", PerformanceChecks.Preferences),
+    ("Draft answers are never accepted as completed routes", PerformanceChecks.Preview),
     ("Fast transcription keeps full input, padding and long-recording context", TurnaroundChecks.DecodeBounds),
     ("Google AI Studio is a distinct valid refinement provider", GeminiApiChecks.Configuration),
     ("Google AI Studio uses header authentication and preserves requests, selections and test models", GeminiApiChecks.Transport),

@@ -469,6 +469,9 @@ internal sealed partial class SharpVoiceApp : IDisposable
             // the original task, which Released awaits before inference.
             preloads.RemoveAll(t => t.IsCompleted);
             preloads.Add(preload);
+            if (recordingConfig.Backend == "chatgpt_oauth" && recordingConfig.RefinementModel == "auto"
+                && mode == VoiceMode.AskAi && !recordingConfig.ConnectedAsk && !practice)
+                RefreshAvailableModels("chatgpt_oauth");
             _ = preload.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
             if (armed.IsCompletedSuccessfully) CompleteRecordingStart(generation);
             else work = AwaitRecordingStartAsync(armed, generation);
@@ -565,11 +568,14 @@ internal sealed partial class SharpVoiceApp : IDisposable
                 var stoppedDraft = StopLiveTranscription();
                 await using var early = new VerifiedDecode(ct);
                 // Only forecast when all recognition parameters are already fixed.
-                var canOverlap = activeWake is null && !activePractice && stoppedDraft.IsCompletedSuccessfully
+                var canOverlap = activeWake is null && !activePractice
                     && preload.IsCompletedSuccessfully && capturedSelection.Value.IsCompletedSuccessfully
                     && capturedSelection.Value.Result is null && activeConfig.Dictionary.Length == 0;
                 async Task<string> RecognizeEarly(ReadOnlyMemory<float> data, CancellationToken token)
                 {
+                    // Cancellation of an idle draft is asynchronous too. Start the tail wait
+                    // immediately, then share the engine only after its previous owner drains.
+                    await stoppedDraft.WaitAsync(token).ConfigureAwait(false);
                     var model = await models.EnsureAsync(activeConfig.SpeechModel, _ => { }, token);
                     return await speech.TranscribeAsync(model, data, activeConfig.Language, _ => { }, token, fast: activeConfig.FastTranscription);
                 }
@@ -584,6 +590,7 @@ internal sealed partial class SharpVoiceApp : IDisposable
                 Ui(() => desktop.SetStatus("Transcribing locally…"));
                 decodingAt = turnaround.Elapsed.TotalMilliseconds;
                 var transcript = await early.CompleteAsync(audio.Samples) ?? await speech.TranscribeAsync(path, audio.Samples, activeConfig.Language, text => Ui(() => desktop.SetPreview(activeWake?.Resolve(text).Text ?? text)), ct, activeWake is not null ? WakePhrases.VocabularyPrompt(activeConfig) : activeMode == VoiceMode.Dictation && selection is null ? WritingTools.VocabularyPrompt(activeConfig.Dictionary) : "", fast: activeConfig.FastTranscription && activeWake is null);
+                ct.ThrowIfCancellationRequested();
                 Volatile.Write(ref decodedGeneration, id);
                 audio.Dispose(); // No PCM retained across provider or editor waits.
                 decodedAt = turnaround.Elapsed.TotalMilliseconds;

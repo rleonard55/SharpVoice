@@ -31,7 +31,10 @@ public sealed class EmbeddedRefiner(HttpClient http) : IDisposable
         if (!gate.Wait(0)) return; // The active request re-arms expiry.
         try
         {
-            if (!disposed && Environment.TickCount64 - lastUse >= HoldMs) ReleaseWeights();
+            if (disposed) return;
+            var remaining = HoldMs - (Environment.TickCount64 - lastUse);
+            if (remaining > 0) expiry?.Change(remaining, Timeout.Infinite);
+            else ReleaseWeights();
         }
         finally { gate.Release(); }
     }
@@ -72,6 +75,8 @@ public sealed class EmbeddedRefiner(HttpClient http) : IDisposable
             var promptTokens = weights.Tokenize(instructions, false, true, Encoding.UTF8).Length
                 + weights.Tokenize(transcript, false, true, Encoding.UTF8).Length;
             parameters.ContextSize = ContextBudget(promptTokens);
+            // Short prompts fit in one small batch, avoiding a 512-token scratch buffer.
+            if (promptTokens <= 96) parameters.BatchSize = parameters.UBatchSize = 128;
             ct.ThrowIfCancellationRequested();
             var executor = new StatelessExecutor(weights, parameters) { ApplyTemplate = true, SystemMessage = instructions };
             using var sampling = new DefaultSamplingPipeline { Temperature = 0.1f };

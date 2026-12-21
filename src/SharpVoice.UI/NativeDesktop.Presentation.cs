@@ -71,11 +71,14 @@ public sealed partial class NativeDesktop
             Win32.SendMessageW(setupMeter, 0x2001, 0, (nint)theme.Field);
             Win32.SendMessageW(setupMeter, 0x409, 0, (nint)theme.Success);
         }
-        Win32.SetWindowTheme(tabControl, "", "");
-        Win32.SetWindowTheme(inputMeter, "", "");
-        Win32.SetWindowTheme(localDownloadBar, "", "");
-        Win32.SendMessageW(localDownloadBar, 0x2001, 0, (nint)theme.Field);
-        Win32.SendMessageW(localDownloadBar, 0x409, 0, (nint)theme.Accent);
+        if (SettingsBuilt)
+        {
+            Win32.SetWindowTheme(tabControl, "", "");
+            Win32.SetWindowTheme(inputMeter, "", "");
+            Win32.SetWindowTheme(localDownloadBar, "", "");
+            Win32.SendMessageW(localDownloadBar, 0x2001, 0, (nint)theme.Field);
+            Win32.SendMessageW(localDownloadBar, 0x409, 0, (nint)theme.Accent);
+        }
         Win32.InvalidateRect(settingsWindow, 0, 1);
         Win32.InvalidateRect(hudWindow, 0, 1);
         foreach (var control in pages.SelectMany(x => x)) Win32.InvalidateRect(control, 0, 1);
