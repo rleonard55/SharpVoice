@@ -30,15 +30,34 @@ Both shortcuts can be selected or recorded independently in **Hotkeys**. Adding 
 
 ### Smart Ask AI (optional)
 
-open **Settings → General → Smart Ask AI**, choose **On (Speak Questions)** and a preferred Edge voice, then **Save Changes**. It starts **Off**, preserves your saved choice and reuses your AI provider/model. A question such as “What does this mean?” shows a persistent response pill and reads the answer, without pasting or replacing selected text. “Could you rewrite this?” and “Output the Invictus poem” remain writing requests and insert their content. Selected text is context. Intent and content come from one AI request; ambiguous intent is shown in the pill for you to decide. Malformed structured responses fail visibly without pasting. Ordinary dictation and explicit VS Code code-preview commands keep their existing behavior.
+Open **Settings → General → Smart Ask AI**, choose **On (Show Answers)**, then **Save Changes**. Smart Ask is optional. It uses your existing provider and model to distinguish questions from writing requests. “What does this mean?” opens the answer window. “Could you rewrite this?” requests text for insertion. Selected text supplies context.
 
-The response pill offers **Reply by Voice**: click, wait for the start tone, speak, then click **Stop Recording**. **Type Reply** reveals a text field and **Send** as a fallback. Replies retain recent conversation context, including the original question and clarification, and are displayed and read aloud in the same popup. They never paste automatically; use **Insert** explicitly. Empty recordings or failed requests retain the previous answer so you can retry or type instead. Conversation context stays in memory until SharpVoice exits. Closing the popup dismisses it and cancels active work; the next Ask AI hotkey continues the active thread. Use **Conversations → New Conversation**, select a recent thread, delete a thread, or clear all. Restoring an old answer does not restore its old paste target.
+With a streaming provider, you can read an answer while it arrives. SharpVoice waits until it can identify an answer and its text. Some providers only return complete responses. A preview cannot trigger automatic insertion, playback or a completed conversation entry. **Stop** cancels the request. An invalid final response clears the preview and leaves the target alone.
 
-The pill also has **Stop, Replay, Copy, Insert and Close**. Stop cancels an active reply or stops readout. It shows full scrollable text, the AI model and speech status, and appears without stealing focus. Insert explicitly returns to the captured text field, validates its process/control/selection and refuses a changed target; Copy lets you choose another destination. Starting a new recording stops speech and waits for playback to finish before opening the microphone. Keep Ready input is suspended while reading, so it cannot supply speech playback as pre-roll. Pause, Close, exit and disabling Smart Ask cancel playback. Readout is limited to the first 12,000 characters; the complete answer remains readable/copyable.
+Choose **Read Answers Aloud** independently. **Windows (Local Default)** uses the installed Windows voice and avoids starting the Edge speech runtime. Edge voices send the answer text to Microsoft for speech and can fall back to Windows. Choosing a local voice affects playback only. Your AI provider still handles the question.
+
+For a follow-up, choose **Reply by Voice**, wait for the start tone, speak and click **Stop Recording**, or choose **Type Reply** and **Send**. A failed or canceled follow-up restores the prior answer. **Conversations** lets you start a new thread, reopen a recent thread or delete threads. Conversation context stays in memory until SharpVoice exits. **Copy** is available for the final answer. Starting a new recording stops playback and waits for it to finish before opening the microphone. The readout limit is 12,000 characters.
 
 ### Live transcription
 
-The **Audio → Live Transcript** switch shows local Whisper drafts while speaking, including voice replies and editor recordings. This defaults On; turn it off to keep the waveform without local drafts and reduce CPU use. Recent words can revise, and the pill shows the latest words as speech grows. After Stop, the full recording is transcribed for the final result; draft text is never pasted or sent to AI. Slower models/hardware may update less often or suspend drafts. A prerecorded Tiny Q5 fixture on the development machine updated about every 2.5–2.9 seconds under the release Native AOT runtime (1.6–1.9 seconds under managed .NET); this is not a latency guarantee.
+**Audio → Live Transcript** shows local drafts for longer recordings. It defaults to On. The first draft starts after three seconds and the preview skips unchanged silence. At pauses, recent words may be reused when they agree with the next window. Drafts are provisional and stay out of AI requests and insertions. Turn this off for the waveform alone.
+
+The final transcript uses the complete recording, including 50 ms after release. On eligible short turns that end in silence, recognition can begin during those 50 ms. SharpVoice reuses that work only when every audio byte matches. A late syllable triggers normal recognition with the real ending. **Standard** remains the default.
+
+### Dictation cleanup and insertion
+
+Choose **Settings → Prompts → Dictation Cleanup** for ordinary dictation.
+
+| Choice | What happens |
+| --- | --- |
+| Advanced (default) | Uses the full cleanup instructions when AI cleanup runs. |
+| Smart | Uses shorter AI instructions for ordinary writing. Keeps custom master prompts, additional preferences and code prompts. |
+| Instant | Uses local rules for spaces, punctuation spacing and standalone lowercase “i”. Skips AI. Leaves code mode and multiline input alone. |
+
+Smart and Advanced still respect the provider and **Minimum Words For AI**. They can change wording. Choose Instant to avoid generative changes, or choose **AI Refinement → None** with Advanced for transcription without AI. Dictionary rules and snippets still apply. Selected-text editing, Ask AI and editor requests use their own paths.
+
+**Insertion → Clipboard Timing** defaults to **Adaptive**, which counts time spent processing toward the configured delay. Choose **Fixed** to wait the full delay just before pasting. Existing nonstandard delays migrate to Fixed. Typing always uses the full delay. Focus, selection and modifier checks stay in place.
+
 
 ### Session conversations
 
