@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using LLama;
 using LLama.Common;
@@ -7,13 +8,20 @@ using SharpVoice.Core;
 
 namespace SharpVoice.Refiner;
 
-/// <summary>CPU-only Qwen. Share only immutable weights across nearby requests.</summary>
+public sealed record LocalTiming(bool Warm, long ModelMs, long PromptMs, long GenerationMs, int PromptTokens, int ReusedTokens, int OutputTokens)
+{
+    public override string ToString() =>
+        $"Model check/load ({(Warm ? "warm" : "cold")}): {ModelMs} ms\nPrompt: {PromptMs} ms ({ReusedTokens}/{PromptTokens} tokens reused)\nGeneration: {GenerationMs} ms ({OutputTokens} tokens)";
+}
+
+/// <summary>CPU-only Qwen. Keep weights and one cleanup instruction snapshot until idle.</summary>
 public sealed class EmbeddedRefiner(HttpClient http) : IDisposable
 {
     public const string ModelName = "qwen2.5-0.5b-instruct-q4_k_m";
     public const string ModelHash = "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db";
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly LocalModelStore models = new(http);
+    private readonly SystemPromptCache systemCache = new();
     private LLamaWeights? cached;
     private string? cachedPath;
     private DateTime stamp;
@@ -24,6 +32,7 @@ public sealed class EmbeddedRefiner(HttpClient http) : IDisposable
 
     private void ReleaseWeights()
     {
+        systemCache.Dispose();
         cached?.Dispose(); cached = null; cachedPath = null;
     }
     private void Expire(object? unused)
@@ -48,12 +57,13 @@ public sealed class EmbeddedRefiner(HttpClient http) : IDisposable
     internal static uint ContextBudget(int promptTokens) =>
         (uint)Math.Clamp(((promptTokens + 1024 + 256 + 511) / 512) * 512, 2048, 16384);
 
-    public async Task<string> RefineAsync(string transcript, string instructions, Action<string> preview, CancellationToken ct, bool allowDownload = true, string model = "auto")
+    public async Task<string> RefineAsync(string transcript, string instructions, Action<string> preview, CancellationToken ct, bool allowDownload = true, string model = "auto", bool cacheCleanup = false, Action<LocalTiming>? timing = null)
     {
         await gate.WaitAsync(ct);
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
+            var clock = Stopwatch.StartNew();
             var selected = LocalAiModels.Resolve(model);
             var path = await models.EnsureAsync(selected.Id, p => preview($"{p.Stage} {selected.Label}: {p.Percent}%"), ct, allowDownload);
             ct.ThrowIfCancellationRequested();
@@ -64,13 +74,18 @@ public sealed class EmbeddedRefiner(HttpClient http) : IDisposable
             // ModelParams itself queries llama_max_devices; configure the loader first.
             var parameters = new ModelParams(path) { ContextSize = 16384, GpuLayerCount = 0 };
             var modified = File.GetLastWriteTimeUtc(path);
-            if (cached is null || cachedPath != path || stamp != modified)
+            var warm = cached is not null && cachedPath == path && stamp == modified;
+            if (!warm)
             {
                 ReleaseWeights();
                 cached = LLamaWeights.LoadFromFile(parameters);
                 cachedPath = path; stamp = modified;
             }
-            var weights = cached;
+            var weights = cached!;
+            var loaded = clock.ElapsedMilliseconds;
+            long evaluated = 0;
+            int total = 0, reused = 0;
+            preview("Processing prompt…");
             // Include a template margin and the whole output budget. Never truncate the input.
             var promptTokens = weights.Tokenize(instructions, false, true, Encoding.UTF8).Length
                 + weights.Tokenize(transcript, false, true, Encoding.UTF8).Length;
@@ -78,7 +93,18 @@ public sealed class EmbeddedRefiner(HttpClient http) : IDisposable
             // Short prompts fit in one small batch, avoiding a 512-token scratch buffer.
             if (promptTokens <= 96) parameters.BatchSize = parameters.UBatchSize = 128;
             ct.ThrowIfCancellationRequested();
-            var executor = new StatelessExecutor(weights, parameters) { ApplyTemplate = true, SystemMessage = instructions };
+            var executor = new StatelessExecutor(weights, parameters)
+            {
+                ApplyTemplate = true, SystemMessage = instructions,
+                SystemCache = cacheCleanup ? systemCache : null,
+                PromptEvaluated = (count, hit) =>
+                {
+                    evaluated = clock.ElapsedMilliseconds;
+                    total = count;
+                    reused = hit;
+                    preview("Generating text…");
+                }
+            };
             using var sampling = new DefaultSamplingPipeline { Temperature = 0.1f };
             var options = new InferenceParams { MaxTokens = 1024, SamplingPipeline = sampling, OverflowStrategy = ContextOverflowStrategy.ThrowException };
             var result = new StringBuilder();
@@ -94,6 +120,7 @@ public sealed class EmbeddedRefiner(HttpClient http) : IDisposable
             ct.ThrowIfCancellationRequested();
             if (tokens >= options.MaxTokens) throw new InvalidDataException("Offline refinement reached its output limit. Nothing was inserted; the transcript is retained.");
             if (string.IsNullOrWhiteSpace(result.ToString())) throw new InvalidDataException("Offline refinement returned no text.");
+            timing?.Invoke(new(warm, loaded, evaluated - loaded, clock.ElapsedMilliseconds - evaluated, total, reused, tokens));
             return result.ToString().Trim();
         }
         finally

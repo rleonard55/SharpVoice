@@ -48,6 +48,8 @@ namespace LLama
         /// The system message to use with the prompt. Only used when <see cref="ApplyTemplate" /> is true.
         /// </summary>
         public string? SystemMessage { get; init; }
+        public SystemPromptCache? SystemCache { get; init; }
+        public Action<int, int>? PromptEvaluated { get; init; }
 
         
         /// <summary>
@@ -113,11 +115,38 @@ namespace LLama
 
             // Evaluate the prompt, in chunks smaller than the max batch size
             var n_past = 0;
-            var (r, _, past) = await Context.DecodeAsync(tokens, LLamaSeqId.Zero, _batch, n_past);
+            var reused = 0;
+            if (SystemCache != null && ApplyTemplate && SystemMessage != null)
+            {
+                // Render independently so the snapshot never sees user input. BPE boundaries
+                // may differ, so verify the exact prefix against the full tokenization.
+                var system = new LLamaTemplate(_weights.NativeHandle) { AddAssistant = false };
+                system.Add("system", SystemMessage);
+                var prefix = Context.Tokenize(PromptTemplateTransformer.ToModelPrompt(system), special: true);
+                if (prefix.Length is > 0 and <= 4096 && prefix.Length < tokens.Count &&
+                    tokens.Take(prefix.Length).SequenceEqual(prefix))
+                {
+                    if (SystemCache.Restore(_weights, Context, prefix))
+                        reused = prefix.Length;
+                    else
+                    {
+                        var (status, remaining, count) = await Context.DecodeAsync(prefix.ToList(), LLamaSeqId.Zero, _batch, 0, cancellationToken);
+                        if (status != DecodeResult.Ok) throw new LLamaDecodeError(status);
+                        if (remaining != 0 || count != prefix.Length) throw new InvalidOperationException("Incomplete system prompt.");
+                        cancellationToken.ThrowIfCancellationRequested();
+                        SystemCache.Capture(_weights, Context, prefix);
+                    }
+                    n_past = prefix.Length;
+                    tokens.RemoveRange(0, n_past);
+                }
+            }
+            var (r, _, past) = await Context.DecodeAsync(tokens, LLamaSeqId.Zero, _batch, n_past, cancellationToken);
             n_past = past;
 
             if (r != DecodeResult.Ok)
                 throw new LLamaDecodeError(r);
+
+            PromptEvaluated?.Invoke(initialPromptLength, reused);
 
             // Begin loop, evaluating one token at a time
             var maxTokens = inferenceParams.MaxTokens < 0 ? int.MaxValue : inferenceParams.MaxTokens;

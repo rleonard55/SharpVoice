@@ -29,9 +29,17 @@ public sealed class AnswerSpeech(Func<string, string, Action<string>, Cancellati
                 status("Preparing Edge voice…" + suffix);
                 await edgeEngine(text, voice, s => status(s + suffix), ct).ConfigureAwait(false);
             }
-            catch (Exception) when (!ct.IsCancellationRequested)
+            catch (Exception error) when (!ct.IsCancellationRequested)
             {
-                engine = "Windows Voice (Edge Unavailable)";
+                var reason = error switch
+                {
+                    EdgeSpeechFailure failure => failure.Message,
+                    UnauthorizedAccessException => "file access denied",
+                    System.ComponentModel.Win32Exception e => "launch error " + e.NativeErrorCode,
+                    IOException => "file error",
+                    _ => "runtime error"
+                };
+                engine = $"Windows Voice (Edge: {reason})";
                 status("Reading with Windows voice · Edge unavailable" + suffix);
                 await windowsEngine(text, ct).ConfigureAwait(false);
             }

@@ -86,3 +86,18 @@ For unreliable wake phrases, run `Launch-Wake-Diagnostics.cmd`. See the [diagnos
 See [performance measurements](performance.md), [third-party notices](third-party-notices.md), and [spec-completion.md](spec-completion.md) for implementation evidence and explicit remaining acceptance gaps. The updated executable bundles native inference libraries; it still creates DLL cache and model files on disk. AOT/trim warnings are treated as errors; strict native publication is verified for the supported application paths.
 
 After publishing the AOT test runner, run `scripts/measure-performance.ps1` to measure idle capture, paused CPU/memory, model loading, inference, and working-set trimming. Results go to `artifacts/performance.txt`. No microphone audio is saved. Performance numbers depend on hardware, model, transcript length and provider latency.
+
+## Local cleanup cache trial
+
+With the default Qwen 2.5 0.5B model installed, run the following from the repository root.
+
+```powershell
+dotnet run --project tests/SharpVoice.Tests -c Release -- --prompt-cache-benchmark smart
+dotnet run --project tests/SharpVoice.Tests -c Release -- --prompt-cache-benchmark advanced
+```
+
+Each trial loads the model, compares three fixed samples with and without the cache, then changes instructions to check invalidation. Review the actual output against the input. Matching output only demonstrates consistency. Both versions can make the same mistake.
+
+For a manual check, exit the installed app and run the source build above. Use local AI and dictate two different sentences of at least eight words in the same application within a minute. Open Last Dictation Timing after each insertion. With unchanged instructions the second request should show warm weights and reused prompt tokens. Wait over a minute after completion and repeat to check cold loading. Model time includes verification, prompt time includes context setup, and generation includes preview handling.
+
+Only the system instruction sequence is saved in memory, before processing any transcript. One snapshot is retained per refiner, capped at 4096 tokens and 48 MiB. It expires with the model after 60 seconds of inactivity. Ask AI and selection edits bypass the snapshot.

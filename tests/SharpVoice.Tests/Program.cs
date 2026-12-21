@@ -12,8 +12,60 @@ using SharpVoice.Refiner.Auth;
 using SharpVoice.Speech;
 using SharpVoice.UI;
 
+if (args is ["--edge-live-smoke"])
+{
+    // Explicit network test with synthetic text only, no desktop or user settings.
+    var root = Path.Combine(Path.GetTempPath(), "SharpVoiceEdge-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(root);
+    try
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        var executable = EdgeSpeechBundle.Ensure(Path.Combine(root, "speech"), stop.Token);
+        foreach (var voice in AnswerVoices.All.Where(v => v != AnswerVoices.WindowsDefault))
+        {
+            var file = Path.Combine(root, voice + ".mp3");
+            await EdgeAnswerSpeech.SynthesizeAsync(executable, "This is a voice test.", voice, file, stop.Token, privatePython: true);
+            var audio = File.ReadAllBytes(file);
+            if (audio.Length < 1024 || !(audio.AsSpan().StartsWith("ID3"u8) || (audio[0] == 255 && (audio[1] & 224) == 224)))
+                throw new InvalidDataException("Invalid Edge MP3 for " + voice);
+            Console.WriteLine($"PASS {voice} {audio.Length} bytes");
+        }
+    }
+    finally { Directory.Delete(root, true); }
+    return 0;
+}
 if (args is ["--answer-benchmark"]) { await AnswerStreamingChecks.Run(); return 0; }
 if (args is ["--pipeline-benchmark", var pipelineRoot, var pipelineAudio, var pipelineOutput]) { WindowsHelpSmoke.RunPipeline(pipelineRoot, pipelineAudio, pipelineOutput); return 0; }
+if (args is ["--prompt-cache-benchmark", var level] && level is "smart" or "advanced")
+{
+    using var http = new HttpClient();
+    using var cleanup = new EmbeddedRefiner(http);
+    using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+    var rules = PromptTemplates.For("prose", new AppConfig { CleanupLevel = level });
+    async Task<string> Measure(string input, string instructions, bool enabled, bool hit)
+    {
+        LocalTiming? stats = null;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var result = await cleanup.RefineAsync(input, instructions, _ => { }, timeout.Token,
+            allowDownload: false, cacheCleanup: enabled, timing: value => stats = value);
+        Console.WriteLine($"Trial cache={enabled} time_ms={clock.ElapsedMilliseconds} {stats?.ToString().Replace('\n', ' ')} result={result}");
+        if (stats == null || (stats.ReusedTokens > 0) != hit || stats.ReusedTokens >= stats.PromptTokens ||
+            stats.OutputTokens == 0 || (hit && !stats.Warm)) throw new Exception("Unexpected cache or timing state.");
+        return result;
+    }
+    await Measure("please send the blue folder to the accounting department", rules, true, false);
+    string[] inputs = ["please call me when the package arrives this afternoon",
+        "the next meeting will be on Friday at noon",
+        "please bring the printed report to the conference room"];
+    foreach (var input in inputs)
+    {
+        var before = await Measure(input, rules, false, false);
+        var after = await Measure(input, rules, true, true);
+        if (before != after) Console.WriteLine("OUTPUT DIFFERENCE");
+    }
+    await Measure(inputs[0], "Fix punctuation only.", true, false);
+    return 0;
+}
 if (args is ["--compact-cleanup-benchmark"])
 {
     using var http = new HttpClient();
@@ -23,7 +75,7 @@ if (args is ["--compact-cleanup-benchmark"])
     for (int pass = 0; pass < 2; pass++)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var result = await cleanup.RefineAsync(input, PromptTemplates.For("prose", new AppConfig { CleanupLevel = "smart" }), _ => { }, timeout.Token, allowDownload: false);
+        var result = await cleanup.RefineAsync(input, PromptTemplates.For("prose", new AppConfig { CleanupLevel = "smart" }), _ => { }, timeout.Token, allowDownload: false, cacheCleanup: true);
         Console.WriteLine($"Compact cleanup pass={pass} time_ms={clock.ElapsedMilliseconds} result={result}");
     }
     return 0;
@@ -195,6 +247,7 @@ if (args.Length > 0 && args[0] == "--file")
     var input = await Console.In.ReadToEndAsync();
     if (args.Any(x => x.Contains("Private fixture text"))) return 5;
     var voice = args[Array.IndexOf(args, "--voice") + 1];
+    if (voice == "tls") { Console.Error.WriteLine("CERTIFICATE_VERIFY_FAILED Private fixture text"); return 1; }
     if (voice == "hang") { await Task.Delay(TimeSpan.FromSeconds(30)); return 0; }
     var output = Console.OpenStandardOutput();
     if (voice == "oversize") { await output.WriteAsync(new byte[8_000_001]); await output.FlushAsync(); return 0; }

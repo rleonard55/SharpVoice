@@ -108,12 +108,12 @@ public sealed class UnifiedRefiner(HttpClient http, IChatGptSessionProvider auth
     private string? resolvedAccount;
     private DateTimeOffset catalogExpires;
 
-    public Task<string> RefineAsync(string transcript, string processName, AppConfig config, Action<string> preview, CancellationToken ct, string? sourceText = null, bool askAi = false, bool allowModelDownload = true, bool forceCleanup = false, EditorRequest? editorRequest = null, bool smartAsk = false, ConnectedPrompt? connectedPrompt = null, AnswerConversation? answerConversation = null)
+    public Task<string> RefineAsync(string transcript, string processName, AppConfig config, Action<string> preview, CancellationToken ct, string? sourceText = null, bool askAi = false, bool allowModelDownload = true, bool forceCleanup = false, EditorRequest? editorRequest = null, bool smartAsk = false, ConnectedPrompt? connectedPrompt = null, AnswerConversation? answerConversation = null, Action<LocalTiming>? timing = null)
         => config.Backend == "chatgpt_oauth"
-            ? ProviderOperation.RunAsync(ProviderOperationKind.ChatGptInference, token => RefineCoreAsync(transcript, processName, config, preview, token, sourceText, askAi, allowModelDownload, forceCleanup, editorRequest, smartAsk, connectedPrompt, answerConversation), ct)
-            : RefineCoreAsync(transcript, processName, config, preview, ct, sourceText, askAi, allowModelDownload, forceCleanup, editorRequest, smartAsk, connectedPrompt, answerConversation);
+            ? ProviderOperation.RunAsync(ProviderOperationKind.ChatGptInference, token => RefineCoreAsync(transcript, processName, config, preview, token, sourceText, askAi, allowModelDownload, forceCleanup, editorRequest, smartAsk, connectedPrompt, answerConversation, timing), ct)
+            : RefineCoreAsync(transcript, processName, config, preview, ct, sourceText, askAi, allowModelDownload, forceCleanup, editorRequest, smartAsk, connectedPrompt, answerConversation, timing);
 
-    private async Task<string> RefineCoreAsync(string transcript, string processName, AppConfig config, Action<string> preview, CancellationToken ct, string? sourceText = null, bool askAi = false, bool allowModelDownload = true, bool forceCleanup = false, EditorRequest? editorRequest = null, bool smartAsk = false, ConnectedPrompt? connectedPrompt = null, AnswerConversation? answerConversation = null)
+    private async Task<string> RefineCoreAsync(string transcript, string processName, AppConfig config, Action<string> preview, CancellationToken ct, string? sourceText = null, bool askAi = false, bool allowModelDownload = true, bool forceCleanup = false, EditorRequest? editorRequest = null, bool smartAsk = false, ConnectedPrompt? connectedPrompt = null, AnswerConversation? answerConversation = null, Action<LocalTiming>? timing = null)
     {
         if (string.IsNullOrWhiteSpace(transcript)) return "";
         var editing = !askAi && !string.IsNullOrEmpty(sourceText);
@@ -137,7 +137,8 @@ public sealed class UnifiedRefiner(HttpClient http, IChatGptSessionProvider auth
         if (config.Backend == "embedded")
         {
             ModelResolved?.Invoke(LocalAiModels.Resolve(config.RefinementModel).Id);
-            return await embedded.RefineAsync(input, instructions, preview, ct, allowModelDownload, config.RefinementModel);
+            return await embedded.RefineAsync(input, instructions, preview, ct, allowModelDownload, config.RefinementModel,
+                cacheCleanup: !askAi && !editing && editorRequest is null && answerConversation is null, timing: timing);
         }
         if (config.Backend == "gemini_api")
             return await googleApi.RefineAsync(input, instructions, config.RefinementModel, preview, model => ModelResolved?.Invoke(model), ct);

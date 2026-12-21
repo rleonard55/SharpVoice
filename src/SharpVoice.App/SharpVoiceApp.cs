@@ -555,10 +555,12 @@ internal sealed partial class SharpVoiceApp : IDisposable
             ConversationLease? askLease = null; ConversationView? askBefore = null;
             var retainedSelection = false;
             double decodingAt = 0, decodedAt = 0, insertingAt = 0;
+            LocalTiming? localTiming = null;
             string CompletedTiming()
             {
                 var done = turnaround.Elapsed.TotalMilliseconds;
                 var detail = $"Release to Insertion Dispatch: {done:F0} ms\nPreparation (Audio, Draft Drain, Selection, Model): {decodingAt:F0} ms\nTranscription: {decodedAt - decodingAt:F0} ms\nAI and Rules: {insertingAt - decodedAt:F0} ms\nInsertion (Including Configured Delay): {done - insertingAt:F0} ms";
+                if (localTiming != null) detail += "\n" + localTiming;
                 Ui(() => desktop.SetTurnaround(detail));
                 return (done / 1000).ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " s";
             }
@@ -653,7 +655,7 @@ internal sealed partial class SharpVoiceApp : IDisposable
                     return;
                 }
                 string result;
-                try { result = prepared.IsSnippet ? prepared.Text : instant ? RefinementPolicy.Instant(prepared.Text, activeConfig.Mode == "auto" ? PromptTemplates.DetectMode(destination.ProcessName) : activeConfig.Mode) : skipCleanup ? prepared.Text : await refiner.RefineAsync(prepared.Text, destination.ProcessName, activeConfig, text => Ui(() => desktop.SetPreview(text)), inferenceTimeout.Token, selection?.Text, askAi: activeMode == VoiceMode.AskAi, forceCleanup: true, answerConversation: askBefore is null ? null : AnswerConversation.From(askBefore, selection?.Text));
+                try { result = prepared.IsSnippet ? prepared.Text : instant ? RefinementPolicy.Instant(prepared.Text, activeConfig.Mode == "auto" ? PromptTemplates.DetectMode(destination.ProcessName) : activeConfig.Mode) : skipCleanup ? prepared.Text : await refiner.RefineAsync(prepared.Text, destination.ProcessName, activeConfig, text => Ui(() => desktop.SetPreview(text)), inferenceTimeout.Token, selection?.Text, askAi: activeMode == VoiceMode.AskAi, forceCleanup: true, answerConversation: askBefore is null ? null : AnswerConversation.From(askBefore, selection?.Text), timing: value => localTiming = value);
                     if (!prepared.IsSnippet && activeMode == VoiceMode.Dictation && selection is null) result = WritingTools.Correct(result, activeConfig.Dictionary); }
                 catch { Ui(() => desktop.SetPreview(transcript, retain: true)); throw; }
                 ct.ThrowIfCancellationRequested();

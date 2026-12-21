@@ -26,14 +26,14 @@ internal static class SmartAskChecks
             {
                 var bundled = EdgeSpeechBundle.Ensure(Path.Combine(root, "real"), default);
                 var start = new System.Diagnostics.ProcessStartInfo(bundled) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-                EdgeAnswerSpeech.ConfigureInterpreter(start, Path.Combine(root, "probe.mp3"));
-                foreach (var arg in new[] { "-m", "edge_tts", "--version" }) start.ArgumentList.Add(arg);
+                EdgeAnswerSpeech.ConfigureClient(start, Path.Combine(root, "probe.mp3"));
+                start.ArgumentList.Add("--version");
                 using var child = System.Diagnostics.Process.Start(start)!;
                 var output = child.StandardOutput.ReadToEndAsync(); var error = child.StandardError.ReadToEndAsync();
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
                 using var kill = deadline.Token.Register(() => { try { child.Kill(true); } catch (InvalidOperationException) { } });
                 await child.WaitForExitAsync(deadline.Token);
-                if (child.ExitCode != 0 || !(await output).Contains("7.3.1")) throw new Exception("Private Edge helper failed offline import/version probe: " + await error);
+                if (child.ExitCode != 0 || !(await output).Contains("7.4.2")) throw new Exception("Private Edge helper failed offline import/version probe: " + await error);
                 var unicodeStart = new System.Diagnostics.ProcessStartInfo(bundled) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = new System.Text.UTF8Encoding(false), StandardOutputEncoding = System.Text.Encoding.UTF8 };
                 EdgeAnswerSpeech.ConfigureInterpreter(unicodeStart, Path.Combine(root, "unicode.mp3"));
                 foreach (var arg in new[] { "-c", "import sys; sys.stdout.write(sys.stdin.read())" }) unicodeStart.ArgumentList.Add(arg);
@@ -72,6 +72,9 @@ internal static class SmartAskChecks
             var file = Path.Combine(root, "fixture.mp3");
             await EdgeAnswerSpeech.SynthesizeAsync(executable, "Private fixture text", "fixture", file, default);
             if (File.ReadAllBytes(file).Length != 64) throw new Exception("Speech helper binary output was changed.");
+            File.Delete(file);
+            try { await EdgeAnswerSpeech.SynthesizeAsync(executable, "Private fixture text", "tls", file, default); throw new Exception("Missing audio accepted."); }
+            catch (EdgeSpeechFailure ex) when (ex.Message == "certificate error") { }
             File.Delete(file);
             using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
             try { await EdgeAnswerSpeech.SynthesizeAsync(executable, "Do not speak", "hang", file, stop.Token); throw new Exception("Speech helper ignored cancellation."); } catch (OperationCanceledException) { }
@@ -161,6 +164,8 @@ internal static class SmartAskChecks
     { public Task<SharpVoice.Refiner.Auth.ChatGptSession> GetSessionAsync(CancellationToken ct) => Task.FromResult(new SharpVoice.Refiner.Auth.ChatGptSession("fixture", "", "", DateTimeOffset.UtcNow.AddHours(1))); }
     public static async Task SpeechFallback()
     {
+        if (EdgeAnswerSpeech.Classify("Private fixture text ConnectionClosedBeforeAudio", 1) != "connection closed" ||
+            EdgeAnswerSpeech.Classify("Private fixture text", 1).Contains("Private")) throw new Exception("Edge error disclosure.");
         var edgeCalls = 0; var windowsCalls = 0; var messages = new List<string>();
         var speech = new AnswerSpeech((text, voice, _, _) => { edgeCalls++; if (text != "Hello" || voice != "en-US-AriaNeural") throw new Exception("Speech input changed."); throw new IOException("Offline"); },
             (text, _) => { windowsCalls++; if (text != "Hello") throw new Exception("Fallback input changed."); return Task.CompletedTask; });

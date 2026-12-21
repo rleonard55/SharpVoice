@@ -9,10 +9,10 @@
   },
   {
     "name": "edge-tts",
-    "version": "7.3.1",
-    "file": "edge_tts-7.3.1-py3-none-any.whl",
-    "url": "https://files.pythonhosted.org/packages/35/86/3b97d755992777d5a9ca0e45a8ec96cc9858b2d6dd8f65f3f688d60e8709/edge_tts-7.3.1-py3-none-any.whl",
-    "sha256": "2a3c79d6235a7a736d681233823ce5492e829b43eb47beae49aa181237a8f9a4",
+    "version": "7.4.2",
+    "file": "edge_tts-7.4.2-py3-none-any.whl",
+    "url": "https://files.pythonhosted.org/packages/99/9c/bb606289e957c132413eaa14e4b35f8a1525c57b9a690abe6c4d871c09c7/edge_tts-7.4.2-py3-none-any.whl",
+    "sha256": "af0a696013273e8637d44fa3fc7b261d6a3f00f1a28de6994e053a34037b2953",
     "target": "Lib"
   },
   {
