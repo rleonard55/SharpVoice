@@ -51,7 +51,11 @@ internal sealed unsafe partial class WaveOutCues : IDisposable
                 header->BufferLength = cue == FeedbackCue.None ? 9_702u : (uint)(wav.Length - 44);
                 header->Data = Marshal.AllocHGlobal((int)header->BufferLength);
                 if (cue == FeedbackCue.None) NativeMemory.Clear((void*)header->Data, header->BufferLength);
-                else Marshal.Copy(wav, 44, header->Data, (int)header->BufferLength);
+                else
+                {
+                    Marshal.Copy(wav, 44, header->Data, (int)header->BufferLength);
+                    ApplyCueGain(new Span<short>((void*)header->Data, (int)header->BufferLength / sizeof(short)));
+                }
                 Check(waveOutPrepareHeader(device, header, (uint)sizeof(WaveHeader)));
             }
             Play(FeedbackCue.None); // Prime the driver with silence before signaling Ready; opening alone can defer startup until first write.
@@ -62,6 +66,13 @@ internal sealed unsafe partial class WaveOutCues : IDisposable
             if (ResourcesRetained) throw new CueResourcesRetainedException(ex);
             throw;
         }
+    }
+
+    // Attenuate the prepared PCM once, rather than changing the system volume or
+    // doing per-play processing. Halving amplitude is approximately -6 dB.
+    internal static void ApplyCueGain(Span<short> samples)
+    {
+        for (var i = 0; i < samples.Length; i++) samples[i] = (short)(samples[i] / 2);
     }
 
     public bool Play(FeedbackCue cue)

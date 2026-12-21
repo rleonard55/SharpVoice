@@ -422,6 +422,7 @@ if (args is ["--windows-sound-smoke"])
         using var buffer = new MemoryStream();
         source.CopyTo(buffer);
         var data = buffer.ToArray();
+        WaveOutCues.ApplyCueGain(MemoryMarshal.Cast<byte, short>(data.AsSpan(44)));
         var pinned = GCHandle.Alloc(data, GCHandleType.Pinned);
         try { if (Win32.PlaySound(pinned.AddrOfPinnedObject(), 0, 0x6) == 0) throw new Exception("Windows rejected the " + asset + " cue."); }
         finally { pinned.Free(); }
@@ -658,6 +659,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Editor project sources and guidance remain bounded", EditorChecks.ProjectContext),
     ("Follow-up results and reply choices are bounded", FollowUpChecks.Contracts),
     ("Insertion success cue is short, subdued and distinct PCM", SuccessCueChecks.Asset),
+    ("All feedback cues play at half amplitude", SuccessCueChecks.PlaybackGain),
     ("Economical catalog ranking and safe metadata", ModelEditingChecks.Catalog),
     ("Selected editing payload and account-bound model resolution", ModelEditingChecks.EditingAndResolvedModel),
     ("Selected editing and empty speech guards", ModelEditingChecks.Guards),

@@ -22,6 +22,21 @@ internal static class SuccessCueChecks
         return Task.CompletedTask;
     }
 
+    public static Task PlaybackGain()
+    {
+        foreach (var name in new[] { "recording-start", "recording-stop", "warning", "insertion-success", "follow-up-question" })
+        {
+            var wav = Read(name);
+            var pcm = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(wav.AsSpan(44));
+            var original = pcm.ToArray();
+            WaveOutCues.ApplyCueGain(pcm);
+            for (var i = 0; i < pcm.Length; i++) Check(pcm[i] == original[i] / 2, $"Unexpected gain for {name} at sample {i}.");
+            var before = original.Max(x => Math.Abs((int)x));
+            Check(Peak(wav) == before / 2, $"{name} peak was not halved.");
+        }
+        return Task.CompletedTask;
+    }
+
     private static void CheckCue(string name, int milliseconds, string hash, int maxPeak = 5000)
     {
         var wav = Read(name);
