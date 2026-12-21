@@ -22,7 +22,7 @@ internal static class WindowsCueLatencySmoke
             var actual = await done.Task.WaitAsync(TimeSpan.FromSeconds(5));
             if (actual != cue) throw new Exception("Cue playback order changed.");
             Console.WriteLine($"{cue}: request to playback completion {watch.Elapsed.TotalMilliseconds:F2} ms");
-            // Includes 130/170 ms of actual PCM, plus a generous device/scheduling allowance.
+            // Includes 110–215 ms of actual PCM, plus a generous device/scheduling allowance.
             if (watch.Elapsed.TotalMilliseconds > 330) throw new Exception("Cue still pays noticeable per-play startup overhead.");
             await Task.Delay(150);
         }

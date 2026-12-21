@@ -51,7 +51,7 @@ Run from a normal Windows desktop session. Do not run elevated unless the target
 - After setup reaches Ready, hold the hotkey with another app focused. The rising start tone must occur only after capture is ready. On Hotkey includes native device startup; compare Keep Ready for faster starts. Repeat after idle and after a completed dictation/working-set trim; confirm the first spoken word is retained.
 - Release to hear the distinct stop tone. A silent/empty result must still warn without calling the LLM. Rapid start/stop/warning cues must remain ordered.
 - Switch/disconnect the audio output and verify dictation remains usable. An output failure must not crash the app; later cues retry a failed device. A driver that refuses to release resources disables further cue-device retries until restart. Output-route changes that leave the previous device usable may require restarting SharpVoice.
-- `SharpVoice.Tests.exe --windows-cue-latency-smoke` measures request-to-completion including 130/170 ms of PCM, checks rapid cue order and shutdown. It is a hardware timing check, separate from the normal behavior suite; it does not measure physical speaker/Bluetooth latency.
+- `SharpVoice.Tests.exe --windows-cue-latency-smoke` measures request-to-completion including 110–215 ms of PCM, checks rapid cue order and shutdown. It is a hardware timing check, separate from the normal behavior suite; it does not measure physical speaker/Bluetooth latency.
 
 ### Account models, voice editing, pill HUD and success ding
 

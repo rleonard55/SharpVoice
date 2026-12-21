@@ -14,23 +14,28 @@ internal static class SuccessCueChecks
     }
     public static Task Asset()
     {
-        var success = Read("insertion-success");
-        var start = Read("recording-start");
-        var stop = Read("recording-stop");
-        var warning = Read("warning");
-        Check(success.Length >= 44 && success.AsSpan(0, 4).SequenceEqual("RIFF"u8)
-            && success.AsSpan(8, 8).SequenceEqual("WAVEfmt "u8)
-            && BitConverter.ToUInt32(success, 16) == 16 && BitConverter.ToUInt16(success, 20) == 1
-            && BitConverter.ToUInt16(success, 22) == 1 && BitConverter.ToUInt32(success, 24) == 44100
-            && BitConverter.ToUInt32(success, 28) == 88200 && BitConverter.ToUInt16(success, 32) == 2
-            && BitConverter.ToUInt16(success, 34) == 16 && success.AsSpan(36, 4).SequenceEqual("data"u8)
-            && BitConverter.ToUInt32(success, 40) == success.Length - 44, "Success cue must match prepared mono 44.1 kHz PCM16 output.");
-        var seconds = (success.Length - 44) / 88200d;
-        Check(seconds is >= .13 and <= .15, "Success cue should last about 140 ms.");
-        Check(Peak(success) > 100 && Peak(success) < .6 * Math.Min(Peak(start), Peak(stop)), "Success cue should be audible and subdued relative to recording cues.");
-        Check(!success.SequenceEqual(start) && !success.SequenceEqual(stop) && !success.SequenceEqual(warning), "Success must have a distinct audio asset.");
-        Check(Energy(success, 0, .05) > 4 * Energy(success, .09, .14), "Success ping should gently decay.");
+        // Validate the exact approved A2 assets after embedding, including the original success chime.
+        CheckCue("recording-start", 110, "a7b0d5591056e5b5a3d517fc50bb6e090b64324517f60e721be306bb0501d338");
+        CheckCue("recording-stop", 118, "f5770522443d41f2271bff955a8b3c43ac2a1e77276e2b0598696cbdedc70f84");
+        CheckCue("warning", 196, "63a5b728e474bd3921d1b835a002820061ce6c8e83564a14f8b2bae18fcf8454");
+        CheckCue("insertion-success", 215, "2ed0a1b0fb61db115e8faaf828725470bccd2970dbc7b373edad0d618103049e");
         return Task.CompletedTask;
+    }
+
+    private static void CheckCue(string name, int milliseconds, string hash)
+    {
+        var wav = Read(name);
+        Check(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(wav)) == hash, $"Unexpected audio for {name}.");
+        Check(wav.Length >= 44 && wav.AsSpan(0, 4).SequenceEqual("RIFF"u8)
+            && wav.AsSpan(8, 8).SequenceEqual("WAVEfmt "u8)
+            && BitConverter.ToUInt32(wav, 16) == 16 && BitConverter.ToUInt16(wav, 20) == 1
+            && BitConverter.ToUInt16(wav, 22) == 1 && BitConverter.ToUInt32(wav, 24) == 44100
+            && BitConverter.ToUInt32(wav, 28) == 88200 && BitConverter.ToUInt16(wav, 32) == 2
+            && BitConverter.ToUInt16(wav, 34) == 16 && wav.AsSpan(36, 4).SequenceEqual("data"u8)
+            && BitConverter.ToUInt32(wav, 40) == wav.Length - 44, $"{name} must match prepared mono 44.1 kHz PCM16 output.");
+        Check(Math.Abs((wav.Length - 44) / 88.2 - milliseconds) < 1, $"{name} duration changed.");
+        Check(Peak(wav) is > 100 and < 5000, $"{name} should be audible and restrained.");
+        Check(Energy(wav, 0, .025) > 100, $"{name} has excessive leading silence.");
     }
 
     private static byte[] Read(string name)
