@@ -5,7 +5,8 @@ public readonly record struct PillWorkArea(int Left, int Top, int Right, int Bot
 
 public static class PillLayout
 {
-    public const int Width = 520, Height = 96;
+    public const int Width = 320, Height = 92;
+    public const int CornerRadius = 28, BottomMargin = 36;
     public const byte Opacity = 217;
     public const uint PastedDismissMs = 900, OtherDismissMs = 2500;
 
@@ -13,7 +14,7 @@ public static class PillLayout
     {
         if (saved is not PillPosition position)
             return Clamp(new((int)(target.Left + ((long)target.Right - target.Left - Width) / 2),
-                (int)Math.Max(target.Top, (long)target.Bottom - Height - 40)), target.Left, target.Top, target.Right, target.Bottom);
+                (int)Math.Max(target.Top, (long)target.Bottom - Height - BottomMargin)), target.Left, target.Top, target.Right, target.Bottom);
         position = Clamp(position, source.Left, source.Top, source.Right, source.Bottom);
         return new(Map(position.X, source.Left, source.Right, target.Left, target.Right, Width),
             Map(position.Y, source.Top, source.Bottom, target.Top, target.Bottom, Height));

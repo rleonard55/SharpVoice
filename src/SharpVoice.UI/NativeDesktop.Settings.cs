@@ -59,12 +59,12 @@ public sealed partial class NativeDesktop
         modelBackend = config.Backend;
         var controls = new Win32.CommonControls { Size = (uint)sizeof(Win32.CommonControls), Classes = 0x2C };
         if (Win32.InitCommonControlsEx(in controls) == 0) throw new InvalidOperationException("Could not initialize Windows settings controls.");
-        settingsTitle = Control("STATIC", "SharpVoice", 0xD, 96, 22, 580, 36);
+        settingsTitle = Control("STATIC", "SharpVoice", 0xD, 96, 22, 580 + AdvancedExtra, 36);
         Win32.SendMessageW(settingsTitle, 0x30, (nuint)headingFont, 1);
-        settingsTagline = Control("STATIC", "Your voice. Your words. Wherever you work.", 0xD, 96, 60, 580, 24);
-        statusControl = Control("STATIC", SettingsStatus(status, false), 0, 32, 99, 605, 38, 1024);
+        settingsTagline = Control("STATIC", "Your voice. Your words. Wherever you work.", 0xD, 96, 60, 580 + AdvancedExtra, 24);
+        statusControl = Control("STATIC", SettingsStatus(status, false), 0, 32, 99, 605 + AdvancedExtra, 38, 1024);
         AddHelp("Status", "Status and Shortcuts", 1900, 99);
-        tabControl = Control("SysTabControl32", "", 0x2900 | 0x10000, 24, 145, 680, 36, 1014);
+        tabControl = Control("SysTabControl32", "", 0x2900 | 0x10000, 24, 145, 680 + AdvancedExtra, 36, 1014);
         // Size each tab to its label, reserving room for its icon without scrolling.
         Win32.SendMessageW(tabControl, 0x132B, 0, (4 << 16) | 20);
         Win32.SendMessageW(tabControl, 0x1329, 0, 32 << 16);
@@ -81,7 +81,7 @@ public sealed partial class NativeDesktop
         Button("Wake Phrases", 121, 40, 234, 176);
         AddHelp("WakePhrases", "Wake Phrases", 121, 237, 218);
         Button("Refresh Microphones", 105, 250, 234, 210);
-        monitoringIndicator = Control("STATIC", "Monitoring Suspended", 0, 475, 242, 200, 25, 1042);
+        monitoringIndicator = Control("STATIC", "Monitoring Suspended", 0, 475, 242, 200 + AdvancedExtra, 25, 1042);
         AddChoice("Mic Activation", "MicrophoneActivation", 294, config.MicrophoneActivation, 1022);
         BuildAudioInput();
 
@@ -91,17 +91,17 @@ public sealed partial class NativeDesktop
         AddChoice("AI Refinement", "Backend", 272, config.Backend, 1002);
         AddCombo("AI Model", "RefinementModel", 310, ModelSuggestions(config.Backend), config.RefinementModel, 1003, editable: true);
         AddEdit("Minimum Words For AI", "MinimumAiWords", 348, config.MinimumAiWords.ToString(CultureInfo.InvariantCulture), 1021);
-        modelHint = Control("STATIC", "", 0, 40, 386, 635, 23, 1017);
-        retentionNotice = Control("STATIC", "Antigravity may retain history.", 0, 40, 435, 635, 20, 1023);
-        connectionStatus = Control("STATIC", "", 0, 40, 411, 635, 22, 1025);
+        modelHint = Control("STATIC", "", 0, 40, 386, 635 + AdvancedExtra, 23, 1017);
+        retentionNotice = Control("STATIC", "Antigravity may retain history.", 0, 40, 435, 635 + AdvancedExtra, 20, 1023);
+        connectionStatus = Control("STATIC", "", 0, 40, 411, 635 + AdvancedExtra, 22, 1025);
         connectionTestButton = Button("Test Connection", 112, 250, 456, 175);
         if (Win32.SetWindowSubclass(connectionTestButton, &ConnectionProcedure, 1, 0) == 0) throw new InvalidOperationException("Could not initialize the connection-test action.");
         AddHelp("ConnectionTest", "Test Connection", 112, 459, 435);
         localDownloadButton = Button("Download Model", 113, 40, 456, 175);
         if (Win32.SetWindowSubclass(localDownloadButton, &LocalDownloadProcedure, 1, 0) == 0) throw new InvalidOperationException("Could not initialize model download action.");
         AddHelp("LocalDownload", "Download Local Model", 113, 459, 220);
-        localDownloadBar = Control("msctls_progress32", "Local Model Download Progress", 0, 40, 435, 635, 12, 1026);
-        refreshModelsButton = Button("Refresh Models", 109, 465, 456, 210);
+        localDownloadBar = Control("msctls_progress32", "Local Model Download Progress", 0, 40, 435, 635 + AdvancedExtra, 12, 1026);
+        refreshModelsButton = Button("Refresh Models", 109, 465 + AdvancedExtra, 456, 210);
         signInButton = Button("ChatGPT Sign In", 102, 40, 456, 200);
         signOutButton = Button("ChatGPT Sign Out", 103, 40, 456, 200);
 
@@ -110,13 +110,13 @@ public sealed partial class NativeDesktop
 
         buildingPage = 2;
         AddChoice("Writing Mode", "Mode", 196, config.Mode, 1004);
-        Control("STATIC", "General Instructions (Optional)", 0, 40, 244, 590, 24);
+        Control("STATIC", "General Instructions (Optional)", 0, 40, 244, 590 + AdvancedExtra, 24);
         AddHelp("CustomPrompt", "General Instructions", 1011, 241);
-        fields["CustomPrompt"] = Control("EDIT", config.CleanupPrompt.Length == 0 ? config.CustomPrompt : config.CleanupPrompt, 0x00A11044, 40, 280, 635, 78, 1011);
+        fields["CustomPrompt"] = Control("EDIT", config.CleanupPrompt.Length == 0 ? config.CustomPrompt : config.CleanupPrompt, 0x00A11044, 40, 280, 635 + AdvancedExtra, 78, 1011);
         AddChoice("Instructions For", "PromptMode", 384, "prose", 1013);
         promptDrafts["prose"] = config.ProsePrompt; promptDrafts["email"] = config.EmailPrompt;
         promptDrafts["code"] = config.CodePrompt; promptDrafts["casual"] = config.CasualPrompt;
-        fields["ModePrompt"] = Control("EDIT", config.ProsePrompt, 0x00A11044, 40, 427, 635, 78, 1012);
+        fields["ModePrompt"] = Control("EDIT", config.ProsePrompt, 0x00A11044, 40, 427, 635 + AdvancedExtra, 78, 1012);
 
         AddChoice("Dictation Cleanup", "CleanupLevel", 510, config.CleanupLevel, 1044);
         buildingPage = 3;
@@ -126,7 +126,7 @@ public sealed partial class NativeDesktop
         Button("Record Shortcut", 107, 250, 237, 195);
         AddCombo("Ask AI Shortcut", "AskHotkey", 300, shortcuts, HotkeyDefinition.DisplayName(config.AskHotkey), 1019);
         Button("Record AI Shortcut", 110, 250, 341, 215);
-        captureLabel = Control("STATIC", "", 0, 40, 392, 635, 40);
+        captureLabel = Control("STATIC", "", 0, 40, 392, 635 + AdvancedExtra, 40);
 
         AddChoice("Recording Gesture", "RecordingGesture", 440, config.RecordingGesture, 1027);
         AddEdit("Silence Auto-Stop · sec", "SilenceStopSeconds", 486, config.SilenceStopSeconds.ToString(CultureInfo.InvariantCulture), 1028);
@@ -141,23 +141,24 @@ public sealed partial class NativeDesktop
         AddChoice("Start On Sign-In", "StartOnLogin", 196, config.StartOnLogin ? "On" : "Off", 1020);
 
         AddChoice("History Storage", "PersistHistory", 236, config.PersistHistory ? "saved" : "memory", 1029);
-        Button("Updates", 122, 40, 282, 285);
-        Button("Personal Dictionary", 114, 40, 328, 285);
-        Button("Voice Snippets", 115, 350, 328, 285);
-        Button("App Profiles", 116, 40, 374, 285);
-        Button("Recent Dictations", 117, 350, 374, 285);
-        Button("Plugins", 118, 40, 420, 285);
-        Button("Smart Ask AI", 119, 350, 420, 285);
-        Button("Connected Ask AI", 120, 40, 466, 285);
+        Button("Updates", 122, 40, 282, 366);
+        Button("Personal Dictionary", 114, 40, 328, 366);
+        Button("Voice Snippets", 115, 430, 328, 366);
+        Button("App Profiles", 116, 40, 374, 366);
+        Button("Recent Dictations", 117, 430, 374, 366);
+        Button("Plugins", 118, 40, 420, 366);
+        Button("Smart Ask AI", 119, 430, 420, 366);
+        Button("Connected Ask AI", 120, 40, 466, 366);
+        Button("Reset Pill Position", 123, 430, 282, 366);
 
         buildingPage = -1;
-        lastResultLabel = Control("STATIC", "LAST RESULT", 0, 32, 550, 605, 22);
+        lastResultLabel = Control("STATIC", "LAST RESULT", 0, 32, 550, 605 + AdvancedExtra, 22);
         AddHelp("Turnaround", "Last Dictation Timing", 104, 550);
-        previewControl = Control("EDIT", "", 0x00A11844, 32, 578, 664, 92, 1043);
+        previewControl = Control("EDIT", "", 0x00A11844, 32, 578, 664 + AdvancedExtra, 92, 1043);
         Button("Apply Settings", 101, 32, 694, 176);
-        cancelButton = Button("Cancel Dictation", 108, 276, 694, 200);
+        cancelButton = Button("Cancel Dictation", 108, 276 + AdvancedExtra / 2, 694, 200);
         Win32.ShowWindow(cancelButton, active ? 5 : 0);
-        var copy = Button("Copy Last Text", 104, 520, 694, 176);
+        var copy = Button("Copy Last Text", 104, 520 + AdvancedExtra, 694, 176);
         Win32.EnableWindow(copy, lastText.Length > 0 ? 1 : 0);
         if (config.Backend == "chatgpt_oauth") SetAvailableModels([]);
         else if (config.Backend == "claude_code") SetClaudeModels();
@@ -205,13 +206,13 @@ public sealed partial class NativeDesktop
     private void AddEdit(string label, string key, int y, string value, int id)
     {
         Control("STATIC", label, 0, 40, y + 5, 200, 25);
-        fields[key] = Control("EDIT", value, 0x10080, 250, y, 385, 31, id);
+        fields[key] = Control("EDIT", value, 0x10080, 250, y, 385 + AdvancedExtra, 31, id);
         AddHelp(key, label, id, y);
     }
     private unsafe void AddCombo(string label, string key, int y, string[] options, string value, int id, bool editable = false)
     {
         Control("STATIC", label, 0, 40, y + 5, 200, 25);
-        var hwnd = Control("COMBOBOX", "", (editable ? 0x210042u : 0x210003u) | 0x210u, 250, y, 385, 220, id);
+        var hwnd = Control("COMBOBOX", "", (editable ? 0x210042u : 0x210003u) | 0x210u, 250, y, 385 + AdvancedExtra, 220, id);
         AddHelp(key, label, id, y);
         if (editable) { editableCombos.Add(hwnd); InstallComboEditHover(hwnd); }
         if (Win32.SetWindowSubclass(hwnd, &ComboProcedure, 1, 0) == 0) throw new InvalidOperationException("Could not style Settings dropdown.");
@@ -238,9 +239,9 @@ public sealed partial class NativeDesktop
         HideHelp();
         ClearControlHover();
         for (var i = 0; i < pages.Length; i++) foreach (var hwnd in pages[i]) Win32.ShowWindow(hwnd, i == page ? 5 : 0);
-        SetWindowPos(lastResultLabel, 0, 32, page == 0 ? 478 : 550, 605, 22, 0x14);
-        SetWindowPos(previewControl, 0, 32, page == 0 ? 506 : 578, 664, page == 0 ? 164 : 92, 0x14);
-        if (helpEntries.TryGetValue(2104, out var timing)) SetWindowPos(timing.Button, 0, 647, page == 0 ? 478 : 550, 26, 26, 0x14);
+        SetWindowPos(lastResultLabel, 0, 32, page == 0 ? 478 : 550, 605 + AdvancedExtra, 22, 0x14);
+        SetWindowPos(previewControl, 0, 32, page == 0 ? 506 : 578, 664 + AdvancedExtra, page == 0 ? 164 : 92, 0x14);
+        if (helpEntries.TryGetValue(2104, out var timing)) SetWindowPos(timing.Button, 0, 647 + AdvancedExtra, page == 0 ? 478 : 550, 26, 26, 0x14);
         RefreshInputMonitoring();
         if (page != 1) CancelConnectionTest();
         if (page != 3) CancelShortcutCapture();

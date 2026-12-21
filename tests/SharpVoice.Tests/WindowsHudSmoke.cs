@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using SharpVoice.Platform.Windows.Native;
 using SharpVoice.UI;
+using SharpVoice.Core;
 
 internal static partial class WindowsHudSmoke
 {
@@ -8,19 +9,19 @@ internal static partial class WindowsHudSmoke
     {
         var screen = GetDC(0);
         var dc = CreateCompatibleDC(screen);
-        var bitmap = CreateCompatibleBitmap(screen, 520, 96);
+        var bitmap = CreateCompatibleBitmap(screen, PillLayout.Width, PillLayout.Height);
         var previous = Win32.SelectObject(dc, bitmap);
         try
         {
             using var hud = new Direct2DHud();
-            var rect = new Win32.Rect { Right = 520, Bottom = 96 };
+            var rect = new Win32.Rect { Right = PillLayout.Width, Bottom = PillLayout.Height };
             foreach (var theme in new[] { ThemeColors.Light, ThemeColors.DarkTheme })
             {
-                if (!hud.Draw(dc, rect, theme, "Done", "This is a longer dictated sentence that now has room to wrap onto a second line inside the pill.", [0, 0.5f, 1], 0, "Whisper tiny.en-q5_1 · AI cleanup skipped", false))
+                if (!hud.Draw(dc, rect, theme, "Done", "This is a longer dictated sentence that now has room to wrap onto a second line inside the pill.", [0, 0.5f, 1], 0, false))
                     throw new Exception("Direct2D renderer fell back instead of drawing.");
-                if (GetPixel(dc, 260, 8) != theme.Surface) throw new Exception("Pill surface did not follow theme.");
+                if (GetPixel(dc, PillLayout.Width / 2, 8) != theme.Surface) throw new Exception("Pill surface did not follow theme.");
                 if (GetPixel(dc, 1, 1) != theme.Background) throw new Exception("Direct2D background did not follow theme.");
-                if (GetPixel(dc, 442, 48) != theme.Accent) throw new Exception("Direct2D waveform missing.");
+                if (GetPixel(dc, 26, PillLayout.Height / 2) != theme.Accent) throw new Exception("Direct2D waveform missing.");
                 if (output is not null)
                 {
                     // Read a completed offscreen frame without opening or activating a window.
@@ -38,13 +39,13 @@ internal static partial class WindowsHudSmoke
     }
     private static unsafe void SaveBitmap(nint screen, nint bitmap, string path)
     {
-        var info = new BitmapInfo { Size = 40, Width = 520, Height = -96, Planes = 1, Bits = 32 };
-        var pixels = new byte[520 * 96 * 4];
+        var info = new BitmapInfo { Size = 40, Width = PillLayout.Width, Height = -PillLayout.Height, Planes = 1, Bits = 32 };
+        var pixels = new byte[PillLayout.Width * PillLayout.Height * 4];
         fixed (byte* data = pixels)
-            if (GetDIBits(screen, bitmap, 0, 96, data, ref info, 0) != 96) throw new Exception("Cannot read HUD frame.");
+            if (GetDIBits(screen, bitmap, 0, PillLayout.Height, data, ref info, 0) != PillLayout.Height) throw new Exception("Cannot read HUD frame.");
         using var writer = new BinaryWriter(File.Create(path));
         writer.Write((ushort)0x4D42); writer.Write(54 + pixels.Length); writer.Write(0); writer.Write(54);
-        writer.Write(40); writer.Write(520); writer.Write(-96); writer.Write((ushort)1); writer.Write((ushort)32);
+        writer.Write(40); writer.Write(PillLayout.Width); writer.Write(-PillLayout.Height); writer.Write((ushort)1); writer.Write((ushort)32);
         writer.Write(0); writer.Write(pixels.Length); writer.Write(0); writer.Write(0); writer.Write(0); writer.Write(0);
         writer.Write(pixels);
     }

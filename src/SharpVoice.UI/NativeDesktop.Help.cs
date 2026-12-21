@@ -54,7 +54,7 @@ public sealed partial class NativeDesktop
         _ => throw new ArgumentException("Unknown Settings help key: " + key)
     };
 
-    private unsafe void AddHelp(string key, string title, int sourceId, int y, int x = 647)
+    private unsafe void AddHelp(string key, string title, int sourceId, int y, int x = 647 + AdvancedExtra)
     {
         if (helpWindow == 0)
         {

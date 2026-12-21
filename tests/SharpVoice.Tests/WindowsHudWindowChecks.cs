@@ -36,6 +36,7 @@ internal static partial class WindowsHudWindowChecks
         Check(Win32.SendMessageW(hud, 0x84, 0, 0) == 2, "The pill must expose a caption drag target.");
         Check(Win32.SendMessageW(hud, 0x21, 0, 0) == 3, "Mouse dragging must not activate the pill.");
         Win32.GetWindowRect(hud, out var restored);
+        Check(restored.Right - restored.Left == PillLayout.Width && restored.Bottom - restored.Top == PillLayout.Height, "HUD did not use the compact dimensions.");
         Check(restored.Left == stored.X && restored.Top == stored.Y, "Launch did not restore the saved location.");
         var saves = 0;
         PillPosition? saved = null;
@@ -100,6 +101,14 @@ internal static partial class WindowsHudWindowChecks
                 Pump(); Thread.Sleep(10);
             }
             Check(Win32.IsWindowVisible(hud) == 0 && watch.ElapsedMilliseconds >= 600 && watch.ElapsedMilliseconds < 2200, "Paste confirmation did not dismiss after its shorter interval.");
+            Win32.SendMessageW(desktop.SettingsHandle, 0x111, 123, 0);
+            Check(saves == 2 && saved is null, "Reset must clear only stored pill placement.");
+            desktop.SetActive(true, target);
+            Win32.GetWindowRect(hud, out var centered);
+            var area = new PillWorkArea(work.Left, work.Top, work.Right, work.Bottom);
+            var expected = PillLayout.OnMonitor(null, area, area);
+            Check(centered.Left == expected.X && centered.Top == expected.Y, "Reset did not restore bottom-centered placement.");
+            desktop.SetActive(false);
         }
         finally { Win32.DestroyWindow(blocker); Win32.DestroyWindow(target); }
     }

@@ -58,6 +58,10 @@ jobs:
         if: env.SHARPVOICE_SKIP_RELEASE != 'true' && env.SHARPVOICE_VERSION == '1.1.0'
         shell: pwsh
         run: ./.build-cache/windows/bin/SharpVoice.Tests/release/SharpVoice.Tests.exe --edge-live-smoke
+      - name: Test compact native HUD renderer
+        if: env.SHARPVOICE_SKIP_RELEASE != 'true'
+        shell: pwsh
+        run: ./.build-cache/windows/bin/SharpVoice.Tests/release/SharpVoice.Tests.exe --windows-hud-smoke
       - name: Test settings keyboard and microphone monitoring
         if: env.SHARPVOICE_SKIP_RELEASE != 'true'
         shell: pwsh

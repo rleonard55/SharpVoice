@@ -45,7 +45,7 @@ public sealed partial class NativeDesktop : IDisposable
     public Action? CancelRequested { get; set; }
     public Action<bool>? PauseChanged { get; set; }
     public Action<AppConfig>? ConfigChanged { get; set; }
-    public Action<PillPosition>? PillPositionChanged { get; set; }
+    public Action<PillPosition?>? PillPositionChanged { get; set; }
     public Action? SignInRequested { get; set; }
     public Action? SignOutRequested { get; set; }
     public Action<bool>? GoogleAccountRequested { get; set; }
@@ -91,7 +91,7 @@ public sealed partial class NativeDesktop : IDisposable
         messageWindow = Create(0, "SharpVoice.Native", "SharpVoice", 0, 0, 0, 0, 0, 0, 0);
         Win32.SystemParametersInfoW(0x30, 0, out var area, 0);
         CreateSettingsShell(area);
-        var pill = ResolvePillPosition(config.PillPosition ?? new((area.Right + area.Left - PillLayout.Width) / 2, area.Bottom - 136));
+        var pill = ResolvePillPosition(config.PillPosition ?? new((area.Right + area.Left - PillLayout.Width) / 2, area.Bottom - PillLayout.Height - PillLayout.BottomMargin));
         // WS_EX_LAYERED | TOPMOST | TOOLWINDOW | NOACTIVATE; the pill accepts dragging.
         hudWindow = Create(0x08080088, "SharpVoice.Native", "SharpVoice HUD", 0x80000000, pill.X, pill.Y, PillLayout.Width, PillLayout.Height, 0, 0);
         Win32.SetLayeredWindowAttributes(hudWindow, 0, PillLayout.Opacity, 2);
@@ -342,34 +342,27 @@ public sealed partial class NativeDesktop : IDisposable
         try
         {
             Win32.GetClientRect(hudWindow, out var rect);
-            if (hudRenderer.Draw(dc, rect, theme, HudTitle, HudDetail, levels, levelIndex, ModelSummary, feedback.State == MicrophoneState.Recording)) return;
+            var recording = feedback.State == MicrophoneState.Recording;
+            if (hudRenderer.Draw(dc, rect, theme, HudTitle, HudDetail, levels, levelIndex, recording)) return;
             Win32.FillRect(dc, rect, background);
             var oldFont = Win32.SelectObject(dc, hudTitleFont);
             Win32.SetBkMode(dc, 1);
             Win32.SetTextColor(dc, theme.Text);
-            Rounded(dc, rect, borderBrush, 96);
+            Rounded(dc, rect, borderBrush, PillLayout.CornerRadius * 2);
             var fill = rect; fill.Left++; fill.Top++; fill.Right--; fill.Bottom--;
-            Rounded(dc, fill, surfaceBrush, 94);
-            var badge = new Win32.Rect { Left = 18, Top = 30, Right = 54, Bottom = 66 };
-            Rounded(dc, badge, selectionBrush, 36);
-            DrawMenuGlyph(dc, "\uE720", badge, feedback.State == MicrophoneState.Recording ? theme.Success : theme.Accent);
-            var live = feedback.State == MicrophoneState.Recording && !string.IsNullOrWhiteSpace(liveDraft);
-            for (var i = 0; i < (live ? 5 : 9); i++)
+            Rounded(dc, fill, surfaceBrush, PillLayout.CornerRadius * 2 - 2);
+            for (var i = 0; i < 5; i++)
             {
-                var value = levels[(levelIndex + i * Math.Max(1, levels.Length / 9)) % levels.Length];
-                var height = 4 + (int)(Math.Clamp(value, 0, 1) * (live ? 18 : 27));
-                var bar = new Win32.Rect { Left = (live ? 467 : 441) + i * 5, Top = 48 - height / 2, Right = (live ? 470 : 444) + i * 5, Bottom = 48 + (height + 1) / 2 };
-                Rounded(dc, bar, feedback.State == MicrophoneState.Recording ? successBrush : accent, 3);
+                var value = levels[(levelIndex + i * Math.Max(1, levels.Length / 5)) % levels.Length];
+                var height = 5 + (int)(Math.Clamp(value, 0, 1) * 26);
+                var x = 25 + i * 8;
+                Rounded(dc, new Win32.Rect { Left = x, Top = PillLayout.Height / 2 - height / 2, Right = x + 4, Bottom = PillLayout.Height / 2 + (height + 1) / 2 }, recording ? successBrush : accent, 4);
             }
-            var title = new Win32.Rect { Left = 68, Top = 14, Right = 198, Bottom = 36 };
+            var title = new Win32.Rect { Left = 76, Top = 17, Right = rect.Right - 18, Bottom = 40 };
             Win32.DrawTextW(dc, HudTitle, -1, ref title, 0x8824);
-            var model = new Win32.Rect { Left = 200, Top = 17, Right = 485, Bottom = 34 };
-            Win32.SetTextColor(dc, theme.Muted);
-            Win32.SelectObject(dc, hudModelFont);
-            Win32.DrawTextW(dc, ModelSummary, -1, ref model, 0x8826);
-            var preview = new Win32.Rect { Left = 68, Top = 40, Right = live ? 454 : 426, Bottom = 76 };
+            var preview = new Win32.Rect { Left = 76, Top = 43, Right = rect.Right - 18, Bottom = rect.Bottom - 12 };
             Win32.SelectObject(dc, hudPreviewFont);
-            Win32.SetTextColor(dc, theme.Text);
+            Win32.SetTextColor(dc, theme.Muted);
             Win32.DrawTextW(dc, HudDetail, -1, ref preview, 0xA810);
             Win32.SelectObject(dc, oldFont);
         }
@@ -433,6 +426,7 @@ public sealed partial class NativeDesktop : IDisposable
                         case 120: self.OpenConnectedSettings(); break;
                         case 121: self.OpenWakePhrases(); break;
                         case 122: self.OpenUpdates(); break;
+                        case 123: self.ResetPillPosition(); break;
                         case 119: self.OpenSmartAsk(); break;
                     }
                     return 0;

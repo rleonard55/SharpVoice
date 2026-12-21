@@ -88,6 +88,14 @@ public sealed partial class NativeDesktop
         SetWindowPos(hudWindow, -1, position.X, position.Y, 0, 0, 0x11); // NOSIZE | NOACTIVATE; showing happens separately.
     }
 
+    private void ResetPillPosition()
+    {
+        PillPositionChanged?.Invoke(null);
+        config = config with { PillPosition = null };
+        PositionPillForRecording(settingsShell);
+        if (statusControl != 0) Win32.SetWindowTextW(statusControl, "Pill position reset to bottom center.");
+    }
+
     private void ClampPillToWorkArea()
     {
         if (hudMoving) return;
@@ -128,13 +136,13 @@ public sealed partial class NativeDesktop
         : status.StartsWith("Answering", StringComparison.Ordinal) ? "Thinking"
         : status.StartsWith("Refining", StringComparison.Ordinal) ? editingSelection ? "Editing selection" : "Polishing"
         : status.StartsWith("Finishing", StringComparison.Ordinal) ? "Finishing"
-        : status.StartsWith("Inserted", StringComparison.Ordinal) ? "Done"
+        : status.StartsWith("Inserted", StringComparison.Ordinal) ? cleanupSkipped ? "Done · AI skipped" : "Done"
         : status.Contains("ancell", StringComparison.OrdinalIgnoreCase) ? "Cancelled"
         : status.Contains("Ready", StringComparison.Ordinal) ? "Ready" : Short(status, 42);
     private string HudDetail => feedback.State == MicrophoneState.Error ? Short(status, 500)
-        : UseOriginalRequested is not null ? "Right-click this pill to use the original transcript now"
+        : UseOriginalRequested is not null ? "Right-click to use original text"
         : feedback.State == MicrophoneState.Recording && !string.IsNullOrWhiteSpace(liveDraft) ? "Live Draft · " + TranscriptDraft.Tail(liveDraft, 88)
-        : string.IsNullOrWhiteSpace(hudPreview) ? feedback.State == MicrophoneState.Recording ? voiceMode == VoiceMode.AskAi ? HudConfig.RecordingGesture == "toggle" ? "Speak a request · press again for the answer" : "Speak a request · release for the answer" : editingSelection ? HudConfig.RecordingGesture == "toggle" ? "Describe the changes · press again to apply" : "Describe the changes · release to apply" : HudConfig.RecordingGesture == "toggle" ? "Press the shortcut again when you’re finished" : "Release the keys when you’re finished" : "Your voice. Your words." : Short(hudPreview, 500);
+        : string.IsNullOrWhiteSpace(hudPreview) ? feedback.State == MicrophoneState.Recording ? voiceMode == VoiceMode.AskAi ? HudConfig.RecordingGesture == "toggle" ? "Press again for answer" : "Release for answer" : editingSelection ? HudConfig.RecordingGesture == "toggle" ? "Press again to apply" : "Release to apply" : HudConfig.RecordingGesture == "toggle" ? "Press again to finish" : "Release to finish" : "Processing your speech" : Short(hudPreview, 500);
     private static string Short(string text, int length)
     {
         if (text.Length <= length) return text;
@@ -143,7 +151,7 @@ public sealed partial class NativeDesktop
     }
     private void ApplyPillRegion()
     {
-        var region = CreateRoundRectRgn(0, 0, 521, 97, 96, 96);
+        var region = CreateRoundRectRgn(0, 0, PillLayout.Width + 1, PillLayout.Height + 1, PillLayout.CornerRadius * 2, PillLayout.CornerRadius * 2);
         if (region != 0 && SetWindowRgn(hudWindow, region, 1) == 0) Win32.DeleteObject(region);
     }
     [LibraryImport("gdi32.dll")] private static partial nint CreateRoundRectRgn(int left, int top, int right, int bottom, int widthEllipse, int heightEllipse);

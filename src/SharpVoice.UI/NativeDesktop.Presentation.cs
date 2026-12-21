@@ -116,6 +116,7 @@ public sealed partial class NativeDesktop
         119 => "\uE8F2", // Spoken answers
         121 => "\uE720", // Wake microphone
         122 => "\uE895", // Updates
+        123 => "\uE72C", // Reset pill location
         4701 => "\uE73E",
         4702 => "\uE72C",
         4703 => "\uE896",
@@ -220,19 +221,19 @@ public sealed partial class NativeDesktop
             {
                 PaintSettingsHeader((nint)wParam);
                 var audioPage = tabControl != 0 && Win32.SendMessageW(tabControl, 0x130B, 0, 0) == 0;
-                var card = new Win32.Rect { Left = 24, Top = 186, Right = 704, Bottom = audioPage ? 470 : 544 };
+                var card = new Win32.Rect { Left = 24, Top = 186, Right = AdvancedRight, Bottom = audioPage ? 470 : 544 };
                 if (!audioPage) PaintCard((nint)wParam, card, (int)Win32.SendMessageW(tabControl, 0x130B, 0, 0));
                 else
                 {
-                    PaintCard((nint)wParam, new Win32.Rect { Left = 24, Top = 186, Right = 704, Bottom = 278 }, 0);
-                    PaintCard((nint)wParam, new Win32.Rect { Left = 24, Top = 282, Right = 704, Bottom = 334 }, 0);
-                    PaintCard((nint)wParam, new Win32.Rect { Left = 24, Top = 342, Right = 704, Bottom = 470 }, 0);
+                    PaintCard((nint)wParam, new Win32.Rect { Left = 24, Top = 186, Right = AdvancedRight, Bottom = 278 }, 0);
+                    PaintCard((nint)wParam, new Win32.Rect { Left = 24, Top = 282, Right = AdvancedRight, Bottom = 334 }, 0);
+                    PaintCard((nint)wParam, new Win32.Rect { Left = 24, Top = 342, Right = AdvancedRight, Bottom = 470 }, 0);
                 }
                 if (audioPage)
                 {
-                    var input = new Win32.Rect { Left = 40, Top = 342, Right = 675, Bottom = 460 };
+                    var input = new Win32.Rect { Left = 40, Top = 342, Right = 675 + AdvancedExtra, Bottom = 460 };
 
-                    var line = new Win32.Rect { Left = 54, Top = 414, Right = 661, Bottom = 415 };
+                    var line = new Win32.Rect { Left = 54, Top = 414, Right = 661 + AdvancedExtra, Bottom = 415 };
                     Win32.FillRect((nint)wParam, in line, borderBrush);
                 }
             }

@@ -7,6 +7,7 @@ public sealed partial class NativeDesktop
     private nint settingsShell;
     private bool returnToAdvanced;
     private const int RailWidth = 160;
+    private const int SettingsPanelWidth = 836, AdvancedRight = SettingsPanelWidth - 24, AdvancedExtra = AdvancedRight - 704;
     private static readonly string[] SectionLabels = ["Overview", "Dictation", "Ask AI", "History", "Advanced"];
     internal nint SettingsShell => settingsShell;
 
@@ -16,7 +17,7 @@ public sealed partial class NativeDesktop
     };
 
     private nint CreateSettingsPanel(string title) =>
-        Create(0x10000, "SharpVoice.Native", title, 0x42000000, RailWidth, 0, 836, 755, settingsShell, 0);
+        Create(0x10000, "SharpVoice.Native", title, 0x42000000, RailWidth, 0, SettingsPanelWidth, 755, settingsShell, 0);
 
     private unsafe void CreateSettingsShell(Win32.Rect area)
     {

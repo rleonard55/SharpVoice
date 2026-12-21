@@ -35,8 +35,8 @@ public sealed partial class NativeDesktop
 
     private unsafe void BuildAudioInput()
     {
-        inputLabel = Control("STATIC", "Input level · Waiting", 0, 54, 351, 607, 24, 1018);
-        inputMeter = gateSlider = Control("msctls_trackbar32", "Noise gate threshold", 0x10000 | 0x10 | 0x40, 54, 380, 607, 30, 1015);
+        inputLabel = Control("STATIC", "Input level · Waiting", 0, 54, 351, 607 + AdvancedExtra, 24, 1018);
+        inputMeter = gateSlider = Control("msctls_trackbar32", "Noise gate threshold", 0x10000 | 0x10 | 0x40, 54, 380, 607 + AdvancedExtra, 30, 1015);
         Win32.SendMessageW(gateSlider, 0x407, 0, -90); Win32.SendMessageW(gateSlider, 0x408, 1, 0);
         Win32.SendMessageW(gateSlider, 0x41B, 0, 24);
         Win32.SendMessageW(gateSlider, 0x405, 1, (nint)(int)MathF.Round(config.NoiseGateDb));
@@ -47,7 +47,7 @@ public sealed partial class NativeDesktop
         Win32.SendMessageW(fields["NoiseGateDb"], 0xD3, 3, (5 << 16) | 5);
         Control("STATIC", "dB", 0, 232, 425, 30, 25);
         AddHelp("NoiseGateDb", "Noise Gate", 1008, 421, 270);
-        fields["LiveTranscription"] = Control("BUTTON", "Live Transcript", 0x10003, 430, 419, 204, 30, 1040);
+        fields["LiveTranscription"] = Control("BUTTON", "Live Transcript", 0x10003, 430 + AdvancedExtra, 419, 204, 30, 1040);
         Win32.SendMessageW(fields["LiveTranscription"], 0xF1, config.LiveTranscription ? 1u : 0u, 0);
         if (Win32.SetWindowSubclass(fields["LiveTranscription"], &TranscriptToggleProcedure, 3, 0) == 0)
             throw new InvalidOperationException("Could not style Live Transcript.");

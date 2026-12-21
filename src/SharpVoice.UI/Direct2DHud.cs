@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using SharpVoice.Core;
 using SharpVoice.Platform.Windows.Native;
 
 namespace SharpVoice.UI;
@@ -6,9 +7,9 @@ namespace SharpVoice.UI;
 /// <summary>Direct2D DC render target and DirectWrite text, with explicit COM lifetime for Native AOT.</summary>
 public sealed unsafe partial class Direct2DHud : IDisposable
 {
-    private nint factory, target, brush, writeFactory, titleFormat, previewFormat, modelFormat, iconFormat;
+    private nint factory, target, brush, writeFactory, titleFormat, previewFormat;
     private bool unavailable;
-    public bool Draw(nint dc, Win32.Rect bounds, ThemeColors theme, string status, string preview, ReadOnlySpan<float> levels, int index, string model = "", bool recording = false)
+    public bool Draw(nint dc, Win32.Rect bounds, ThemeColors theme, string status, string preview, ReadOnlySpan<float> levels, int index, bool recording = false)
     {
         if (unavailable) return false;
         try
@@ -20,32 +21,24 @@ public sealed unsafe partial class Direct2DHud : IDisposable
             ((delegate* unmanaged[Stdcall]<nint, Color*, void>)Slot(target, 47))(target, &background);
             var width = bounds.Right - bounds.Left;
             var height = bounds.Bottom - bounds.Top;
-            var pill = new RoundedRect { Rect = new(1, 1, width - 1, height - 1), RadiusX = height / 2f, RadiusY = height / 2f };
+            var pill = new RoundedRect { Rect = new(1, 1, width - 1, height - 1), RadiusX = PillLayout.CornerRadius, RadiusY = PillLayout.CornerRadius };
             SetColor(theme.Surface);
             ((delegate* unmanaged[Stdcall]<nint, RoundedRect*, nint, void>)Slot(target, 19))(target, &pill, brush);
             SetColor(theme.Border);
             ((delegate* unmanaged[Stdcall]<nint, RoundedRect*, nint, float, nint, void>)Slot(target, 18))(target, &pill, brush, 1, 0);
-            var badge = new RoundedRect { Rect = new(18, height / 2f - 18, 54, height / 2f + 18), RadiusX = 18, RadiusY = 18 };
-            SetColor(theme.Selection);
-            ((delegate* unmanaged[Stdcall]<nint, RoundedRect*, nint, void>)Slot(target, 19))(target, &badge, brush);
             SetColor(recording ? theme.Success : theme.Accent);
-            Text("\uE720", iconFormat, new(27, height / 2f - 12, 51, height / 2f + 14));
-            SetColor(theme.Text);
-            Text(status, titleFormat, new(68, 14, 198, 36));
-            SetColor(theme.Muted);
-            Text(model, modelFormat, new(200, 17, width - 35, 34));
-            SetColor(theme.Text);
-            var live = recording && preview.StartsWith("Live Draft", StringComparison.Ordinal);
-            Text(preview, previewFormat, new(68, 40, width - (live ? 66 : 94), 76));
-            SetColor(recording ? theme.Success : theme.Accent);
-            for (var i = 0; i < (live ? 5 : 9); i++)
+            for (var i = 0; i < 5; i++)
             {
-                var value = levels.Length == 0 ? 0 : levels[(index + i * Math.Max(1, levels.Length / 9)) % levels.Length];
-                var barHeight = 4 + Math.Clamp(value, 0, 1) * (live ? 18 : 27);
-                var x = width - (live ? 53 : 79) + i * 5;
-                var bar = new RoundedRect { Rect = new(x, height / 2f - barHeight / 2, x + 3, height / 2f + barHeight / 2), RadiusX = 1.5f, RadiusY = 1.5f };
+                var value = levels.Length == 0 ? 0 : levels[(index + i * Math.Max(1, levels.Length / 5)) % levels.Length];
+                var barHeight = 5 + Math.Clamp(value, 0, 1) * 26;
+                var x = 25 + i * 8;
+                var bar = new RoundedRect { Rect = new(x, height / 2f - barHeight / 2, x + 4, height / 2f + barHeight / 2), RadiusX = 2, RadiusY = 2 };
                 ((delegate* unmanaged[Stdcall]<nint, RoundedRect*, nint, void>)Slot(target, 19))(target, &bar, brush);
             }
+            SetColor(theme.Text);
+            Text(status, titleFormat, new(76, 17, width - 18, 40));
+            SetColor(theme.Muted);
+            Text(preview, previewFormat, new(76, 43, width - 18, height - 12));
             var hr = ((delegate* unmanaged[Stdcall]<nint, ulong*, ulong*, int>)Slot(target, 49))(target, null, null);
             if (hr < 0) { ReleaseTarget(); return false; } // Recreate after device loss on the next paint.
             return true;
@@ -67,9 +60,7 @@ public sealed unsafe partial class Direct2DHud : IDisposable
             previewFormat = CreateTextFormat(13);
             Check(((delegate* unmanaged[Stdcall]<nint, int, int>)Slot(previewFormat, 5))(previewFormat, 0)); // Wrap preview into two lines.
             Check(((delegate* unmanaged[Stdcall]<nint, int, float, float, int>)Slot(previewFormat, 10))(previewFormat, 1, 18, 14));
-            modelFormat = CreateTextFormat(10);
-            Check(((delegate* unmanaged[Stdcall]<nint, int, int>)Slot(modelFormat, 3))(modelFormat, 1)); // Trailing/right aligned.
-            iconFormat = CreateTextFormat(20, "Segoe MDL2 Assets");
+
         }
         if (target != 0) return;
         // B8G8R8A8_UNORM / IGNORE is required for the layered window's GDI-compatible DC.
@@ -106,7 +97,7 @@ public sealed unsafe partial class Direct2DHud : IDisposable
     private static void Check(int hr) { if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
     private static void Release(ref nint obj) { if (obj != 0) ((delegate* unmanaged[Stdcall]<nint, uint>)Slot(obj, 2))(obj); obj = 0; }
     private void ReleaseTarget() { Release(ref brush); Release(ref target); }
-    private void ReleaseAll() { ReleaseTarget(); Release(ref titleFormat); Release(ref previewFormat); Release(ref modelFormat); Release(ref iconFormat); Release(ref writeFactory); Release(ref factory); }
+    private void ReleaseAll() { ReleaseTarget(); Release(ref titleFormat); Release(ref previewFormat); Release(ref writeFactory); Release(ref factory); }
     public void Dispose() => ReleaseAll();
 
     [StructLayout(LayoutKind.Sequential)] private struct Color

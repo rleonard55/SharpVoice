@@ -58,6 +58,17 @@ internal static partial class WindowsSettingsSmoke
         void Page(int page) { Win32.SendMessageW(tabs, 0x130C, (nuint)page, 0); var notify = new Win32.Notification { Window = tabs, Id = 1014, Code = -551 }; Win32.SendMessageW(window, 0x4E, 1014, (nint)(&notify)); }
         Page(1); Win32.GetWindowRect(Item(1043), out var otherResult);
         Page(0); Win32.GetWindowRect(Item(1043), out var restoredResult);
+        Win32.GetWindowRect(window, out var panel);
+        Win32.GetWindowRect(Item(1009), out var microphone);
+        Win32.GetWindowRect(slider, out var meterBounds);
+        Win32.GetWindowRect(Item(104), out var copyBounds);
+        Check(panel.Right - restoredResult.Right <= 36 && restoredResult.Right == copyBounds.Right, "Advanced result and footer did not extend to the right edge.");
+        Check(microphone.Right >= panel.Right - 100 && meterBounds.Right >= panel.Right - 70, "Advanced Audio fields and meter did not use the widened panel.");
+        Page(5);
+        Win32.GetWindowRect(Item(123), out var reset);
+        Win32.GetWindowRect(Item(122), out var updates);
+        Check(reset.Left > updates.Right && reset.Right >= panel.Right - 60, "General controls did not use two widened columns.");
+        Page(0);
         Check(audioResult.Top < otherResult.Top && restoredResult.Top == audioResult.Top, "Audio result space was not recovered or restored across tabs.");
         Console.WriteLine("PASS compact audio: combined meter, native checkbox, exact gate Apply, invalid input, endpoints, keyboard and tab restoration.");
     }
