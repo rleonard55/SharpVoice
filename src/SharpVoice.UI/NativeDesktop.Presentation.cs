@@ -116,7 +116,7 @@ public sealed partial class NativeDesktop
         119 => "\uE8F2", // Spoken answers
         121 => "\uE720", // Wake microphone
         122 => "\uE895", // Updates
-        123 => "\uE72C", // Reset pill location
+        125 => "\uE72C", // Reset pill location
         4701 => "\uE73E",
         4702 => "\uE72C",
         4703 => "\uE896",

@@ -65,7 +65,7 @@ internal static partial class WindowsSettingsSmoke
         Check(panel.Right - restoredResult.Right <= 36 && restoredResult.Right == copyBounds.Right, "Advanced result and footer did not extend to the right edge.");
         Check(microphone.Right >= panel.Right - 100 && meterBounds.Right >= panel.Right - 70, "Advanced Audio fields and meter did not use the widened panel.");
         Page(5);
-        Win32.GetWindowRect(Item(123), out var reset);
+        Win32.GetWindowRect(Item(125), out var reset);
         Win32.GetWindowRect(Item(122), out var updates);
         Check(reset.Left > updates.Right && reset.Right >= panel.Right - 60, "General controls did not use two widened columns.");
         Page(0);

@@ -149,7 +149,7 @@ public sealed partial class NativeDesktop
         Button("Plugins", 118, 40, 420, 366);
         Button("Smart Ask AI", 119, 430, 420, 366);
         Button("Connected Ask AI", 120, 40, 466, 366);
-        Button("Reset Pill Position", 123, 430, 282, 366);
+        Button("Reset Pill Position", 125, 430, 282, 366);
 
         buildingPage = -1;
         lastResultLabel = Control("STATIC", "LAST RESULT", 0, 32, 550, 605 + AdvancedExtra, 22);

@@ -101,7 +101,7 @@ internal static partial class WindowsHudWindowChecks
                 Pump(); Thread.Sleep(10);
             }
             Check(Win32.IsWindowVisible(hud) == 0 && watch.ElapsedMilliseconds >= 600 && watch.ElapsedMilliseconds < 2200, "Paste confirmation did not dismiss after its shorter interval.");
-            Win32.SendMessageW(desktop.SettingsHandle, 0x111, 123, 0);
+            Win32.SendMessageW(desktop.SettingsHandle, 0x111, 125, 0);
             Check(saves == 2 && saved is null, "Reset must clear only stored pill placement.");
             desktop.SetActive(true, target);
             Win32.GetWindowRect(hud, out var centered);

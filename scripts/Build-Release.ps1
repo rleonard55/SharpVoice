@@ -30,7 +30,10 @@ function Run-Tool([string]$file, [string[]]$arguments, [string]$log) {
     $stderr = $process.StandardError.ReadToEndAsync()
     $process.WaitForExit()
     [IO.File]::WriteAllText($log, $stdout.Result + $stderr.Result)
-    if ($process.ExitCode -ne 0) { throw "Command failed ($($process.ExitCode)). See $log" }
+    if ($process.ExitCode -ne 0) {
+        if ([IO.Path]::GetFileName($log) -match "(window|tests|tests-build)\.log$") { Get-Content -LiteralPath $log -Tail 30 | Write-Host }
+        throw "Command failed ($($process.ExitCode)). See $log"
+    }
     return $stdout.Result
 }
 Push-Location $root

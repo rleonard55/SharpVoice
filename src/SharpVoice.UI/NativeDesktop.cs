@@ -426,7 +426,7 @@ public sealed partial class NativeDesktop : IDisposable
                         case 120: self.OpenConnectedSettings(); break;
                         case 121: self.OpenWakePhrases(); break;
                         case 122: self.OpenUpdates(); break;
-                        case 123: self.ResetPillPosition(); break;
+                        case 125: self.ResetPillPosition(); break;
                         case 119: self.OpenSmartAsk(); break;
                     }
                     return 0;
