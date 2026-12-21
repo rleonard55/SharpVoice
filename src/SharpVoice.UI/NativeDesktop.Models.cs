@@ -22,7 +22,7 @@ public sealed partial class NativeDesktop
 
     public void SetAvailableModels(IReadOnlyList<(string Id, string Label, string Description)> models, string? note = null)
     {
-        if (SelectedChoice("Backend") != "chatgpt_oauth") return;
+        if (!SettingsBuilt || SelectedChoice("Backend") != "chatgpt_oauth") return;
         var selected = SelectedModelId();
         modelCatalogNote = note ?? "Auto selects the lowest known credit cost available. Speed varies.\nOr type an exact model ID from your account.";
         modelLabels.Clear(); modelDescriptions.Clear();
@@ -155,7 +155,7 @@ public sealed partial class NativeDesktop
     private void RequestModelsRefresh()
     {
         var backend = SelectedChoice("Backend");
-        if (backend == "chatgpt_oauth" && AccountSignedIn(backend) && IsAuthenticationBusy?.Invoke() != true)
+        if ((backend is "gemini_antigravity" or "claude_code" || backend == "chatgpt_oauth" && AccountSignedIn(backend)) && IsAuthenticationBusy?.Invoke() != true)
             ModelsRefreshRequested?.Invoke(backend);
     }
 }

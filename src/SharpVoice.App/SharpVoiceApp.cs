@@ -25,7 +25,6 @@ internal sealed partial class SharpVoiceApp : IDisposable
     private CancellationTokenSource? login;
     private AppConfig config;
     private WindowTarget? target;
-    private Phase phase = Phase.Starting;
     private Task work = Task.CompletedTask;
     private Task authWork = Task.CompletedTask;
     private Task preload = Task.CompletedTask;
@@ -172,7 +171,6 @@ internal sealed partial class SharpVoiceApp : IDisposable
     {
         LoadHistory();
         Prepare(startCapture: true, authWarning);
-        RefreshAvailableModels(config.Backend);
         if (environment.EditorIntegration) StartEditorBridge();
         RestartWake();
     }
@@ -414,7 +412,11 @@ internal sealed partial class SharpVoiceApp : IDisposable
             }
             return;
         }
-        if (phase != Phase.Idle) return;
+        if (phase != Phase.Idle)
+        {
+            if (phase == Phase.Processing) desktop.SetStatus("Finishing the previous request · Cancel to start over", true);
+            return;
+        }
         lock (wakeGate) wakeDetector?.SetRecognitionEnabled(false);
         if (wake is null) FinishWakeOperation();
         if (!microphoneReady) { desktop.SetStatus("Microphone is unavailable. Check Windows permissions, then open Audio settings and Apply to reconnect.", isError: true, warningSound: true); return; }
@@ -561,7 +563,17 @@ internal sealed partial class SharpVoiceApp : IDisposable
             try
             {
                 var stoppedDraft = StopLiveTranscription();
-                using var audio = await recorder.EndAsync(ct);
+                await using var early = new VerifiedDecode(ct);
+                // Only forecast when all recognition parameters are already fixed.
+                var canOverlap = activeWake is null && !activePractice && stoppedDraft.IsCompletedSuccessfully
+                    && preload.IsCompletedSuccessfully && capturedSelection.Value.IsCompletedSuccessfully
+                    && capturedSelection.Value.Result is null && activeConfig.Dictionary.Length == 0;
+                async Task<string> RecognizeEarly(ReadOnlyMemory<float> data, CancellationToken token)
+                {
+                    var model = await models.EnsureAsync(activeConfig.SpeechModel, _ => { }, token);
+                    return await speech.TranscribeAsync(model, data, activeConfig.Language, _ => { }, token, fast: activeConfig.FastTranscription);
+                }
+                using var audio = await recorder.EndAsync(ct, canOverlap ? candidate => early.Start(candidate, RecognizeEarly) : null);
                 Ui(() => { desktop.SetRecording(false); desktop.SetConnectedRecording(false); });
                 await stoppedDraft; // Play stop only after the audio tail is complete.
                 var selection = activeWake is null && activeMode == VoiceMode.AskAi && activeConfig.ConnectedAsk ? null : await capturedSelection.Value.WaitAsync(ct);
@@ -571,7 +583,9 @@ internal sealed partial class SharpVoiceApp : IDisposable
                 await preload;
                 Ui(() => desktop.SetStatus("Transcribing locally…"));
                 decodingAt = turnaround.Elapsed.TotalMilliseconds;
-                var transcript = await speech.TranscribeAsync(path, audio.Samples, activeConfig.Language, text => Ui(() => desktop.SetPreview(activeWake?.Resolve(text).Text ?? text)), ct, activeWake is not null ? WakePhrases.VocabularyPrompt(activeConfig) : activeMode == VoiceMode.Dictation && selection is null ? WritingTools.VocabularyPrompt(activeConfig.Dictionary) : "", fast: activeConfig.FastTranscription && activeWake is null);
+                var transcript = await early.CompleteAsync(audio.Samples) ?? await speech.TranscribeAsync(path, audio.Samples, activeConfig.Language, text => Ui(() => desktop.SetPreview(activeWake?.Resolve(text).Text ?? text)), ct, activeWake is not null ? WakePhrases.VocabularyPrompt(activeConfig) : activeMode == VoiceMode.Dictation && selection is null ? WritingTools.VocabularyPrompt(activeConfig.Dictionary) : "", fast: activeConfig.FastTranscription && activeWake is null);
+                Volatile.Write(ref decodedGeneration, id);
+                audio.Dispose(); // No PCM retained across provider or editor waits.
                 decodedAt = turnaround.Elapsed.TotalMilliseconds;
                 if (activeWake is not null)
                 {
@@ -594,7 +608,8 @@ internal sealed partial class SharpVoiceApp : IDisposable
                 if (activeMode != VoiceMode.AskAi) Ui(() => AddHistory(entry));
                 else askLease = BeginAskTurn(activeConfig, prepared.Text, out askBefore);
                 if (selection is not null && !selection.IsStillSelected()) throw new InvalidOperationException("The highlighted text changed. Your spoken instructions are retained; nothing was inserted.");
-                var skipCleanup = prepared.IsSnippet || RefinementPolicy.ShouldSkipCleanup(transcript, activeConfig, activeMode == VoiceMode.AskAi, !string.IsNullOrEmpty(selection?.Text));
+                var instant = activeMode == VoiceMode.Dictation && selection is null && activeConfig.CleanupLevel == "instant";
+                var skipCleanup = prepared.IsSnippet || instant || RefinementPolicy.ShouldSkipCleanup(transcript, activeConfig, activeMode == VoiceMode.AskAi, !string.IsNullOrEmpty(selection?.Text));
                 Ui(() =>
                 {
                     desktop.SetCleanupSkipped(skipCleanup);
@@ -604,7 +619,12 @@ internal sealed partial class SharpVoiceApp : IDisposable
                 inferenceTimeout.CancelAfter(TimeSpan.FromMinutes(2));
                 if (activeMode == VoiceMode.AskAi && activeConfig.SmartAsk)
                 {
-                    var routed = await new SmartAskRefiner(refiner).GenerateAsync(prepared.Text, selection?.Text, destination.ProcessName, activeConfig, inferenceTimeout.Token, askBefore);
+                    var routed = await new SmartAskRefiner(refiner).GenerateAsync(prepared.Text, selection?.Text, destination.ProcessName, activeConfig, inferenceTimeout.Token, askBefore,
+                        chunk => Ui(() =>
+                        {
+                            if (!ct.IsCancellationRequested && phase == Phase.Processing)
+                                desktop.SetAnswerDraft(chunk, recordingModel, followUp: false);
+                        }));
                     ct.ThrowIfCancellationRequested();
                     if (!CompleteAskTurn(askLease!, routed.Text, routed.Route == "answer" ? "Answered" : "Ready · Not Inserted")) throw new OperationCanceledException();
                     if (routed.Route == "answer")
@@ -616,30 +636,26 @@ internal sealed partial class SharpVoiceApp : IDisposable
                             if (generation == id && !ct.IsCancellationRequested) PresentAnswer(routed.Text, model, destination, activeConfig, capturedSelection, entry.Id, prepared.Text, selection?.Text, askLease!.ConversationId);
                             else capturedSelection.Dispose();
                         });
-                        audio.Dispose(); MemoryTrimmer.Trim();
                         return;
                     }
                     Ui(() => { desktop.SetPreview(routed.Text, retain: true); UpdateHistory(entry.Id, routed.Text, "Ready · Not Yet Pasted"); });
                     insertingAt = turnaround.Elapsed.TotalMilliseconds;
-                    await environment.Insert(routed.Text, destination, activeConfig.Injection, activeConfig.PasteDelayMs, ct, selection);
+                    await environment.Insert(routed.Text, destination, activeConfig.Injection, TextInjector.RemainingDelay(activeConfig, turnaround.ElapsedMilliseconds), ct, selection);
                     var total = CompletedTiming();
                     Ui(() => { desktop.PlayInsertionSuccess(); UpdateHistory(entry.Id, routed.Text, "Inserted"); desktop.SetStatus("Inserted in " + total + " · " + ReadyText()); });
-                    audio.Dispose(); MemoryTrimmer.Trim();
                     return;
                 }
                 string result;
-                try { result = prepared.IsSnippet || skipCleanup ? prepared.Text : await refiner.RefineAsync(prepared.Text, destination.ProcessName, activeConfig, text => Ui(() => desktop.SetPreview(text)), inferenceTimeout.Token, selection?.Text, askAi: activeMode == VoiceMode.AskAi, forceCleanup: true, answerConversation: askBefore is null ? null : AnswerConversation.From(askBefore, selection?.Text));
+                try { result = prepared.IsSnippet ? prepared.Text : instant ? RefinementPolicy.Instant(prepared.Text, activeConfig.Mode == "auto" ? PromptTemplates.DetectMode(destination.ProcessName) : activeConfig.Mode) : skipCleanup ? prepared.Text : await refiner.RefineAsync(prepared.Text, destination.ProcessName, activeConfig, text => Ui(() => desktop.SetPreview(text)), inferenceTimeout.Token, selection?.Text, askAi: activeMode == VoiceMode.AskAi, forceCleanup: true, answerConversation: askBefore is null ? null : AnswerConversation.From(askBefore, selection?.Text));
                     if (!prepared.IsSnippet && activeMode == VoiceMode.Dictation && selection is null) result = WritingTools.Correct(result, activeConfig.Dictionary); }
                 catch { Ui(() => desktop.SetPreview(transcript, retain: true)); throw; }
                 ct.ThrowIfCancellationRequested();
                 if (askLease is not null && !CompleteAskTurn(askLease, result, "Ready · Not Inserted")) throw new OperationCanceledException();
                 Ui(() => { desktop.SetPreview(result, retain: true); UpdateHistory(entry.Id, result, "Ready · Not Yet Pasted"); });
                 insertingAt = turnaround.Elapsed.TotalMilliseconds;
-                await environment.Insert(result, destination, activeConfig.Injection, activeConfig.PasteDelayMs, ct, selection);
+                await environment.Insert(result, destination, activeConfig.Injection, TextInjector.RemainingDelay(activeConfig, turnaround.ElapsedMilliseconds), ct, selection);
                 var insertionTime = CompletedTiming();
                 Ui(() => { desktop.PlayInsertionSuccess(); UpdateHistory(entry.Id, result, prepared.IsSnippet ? "Snippet Inserted" : "Inserted"); });
-                audio.Dispose();
-                MemoryTrimmer.Trim();
                 Ui(() => desktop.SetStatus("Inserted in " + insertionTime + (skipCleanup ? " · AI cleanup skipped · " : " · ") + ReadyText()));
             }
             catch (OperationCanceledException) { Ui(() => { if (historyId is Guid canceled) UpdateHistory(canceled, null, "Canceled"); desktop.SetRecording(false); desktop.SetStatus(activeMode == VoiceMode.AskAi ? "Request cancelled or timed out. Your spoken request is retained." : "Dictation cancelled or timed out. Any completed transcript is retained."); }); }
@@ -648,7 +664,7 @@ internal sealed partial class SharpVoiceApp : IDisposable
             {
                 if (askLease is not null) conversations.Cancel(askLease); // No-op if already completed.
                 if (!retainedSelection) capturedSelection.Dispose();
-                Ui(() => { desktop.SetRecording(false); phase = Phase.Idle; FinishWakeOperation(); FinishSetupPractice(); desktop.SetActive(false); PublishWorkspace(); });
+                Ui(() => { desktop.ClearAnswerDraft(); desktop.SetRecording(false); phase = Phase.Idle; FinishWakeOperation(); FinishSetupPractice(); desktop.SetActive(false); PublishWorkspace(); });
             }
         });
     }
@@ -743,6 +759,7 @@ internal sealed partial class SharpVoiceApp : IDisposable
     public void Dispose()
     {
         desktop.StopSetupMicrophone();
+        memoryTimer?.Dispose();
         wakeTimer?.Dispose();
         editorTimer?.Dispose();
         StopSilenceWatch(); silenceTimer?.Dispose();
@@ -759,7 +776,7 @@ internal sealed partial class SharpVoiceApp : IDisposable
         catch (Exception) when (lifetime.IsCancellationRequested) { /* Worker failures are already observed; always finish shutdown cleanup. */ }
         finally
         {
-            recorder.Dispose(); speech.Dispose();
+            recorder.Dispose(); speech.Dispose(); refiner.Dispose();
             wakePreparation?.Dispose();
             operation?.Dispose(); login?.Dispose(); lifetime.Dispose();
             speechCancellation?.Dispose(); speechCancellation = null;

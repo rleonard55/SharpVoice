@@ -10,17 +10,16 @@ public sealed class WhisperEngine : IDisposable
     private readonly SemaphoreSlim gate = new(1, 1);
     private WhisperFactory? factory;
     private string? loadedPath;
-    private DateTime lastUse = DateTime.UtcNow;
     private readonly Timer sleepTimer;
 
-    public WhisperEngine() => sleepTimer = new Timer(_ => DeepSleep(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+    public WhisperEngine() => sleepTimer = new Timer(_ => ReleaseIdle());
 
     // Called from a worker on key-down so model loading overlaps the user's speech.
     public async Task PreloadAsync(string path, CancellationToken ct)
     {
         await gate.WaitAsync(ct);
         try { Load(path); }
-        finally { lastUse = DateTime.UtcNow; gate.Release(); }
+        finally { sleepTimer.Change(TimeSpan.FromMinutes(10), Timeout.InfiniteTimeSpan); gate.Release(); }
     }
 
     private void Load(string path)
@@ -55,15 +54,14 @@ public sealed class WhisperEngine : IDisposable
             }
             return TranscriptionText.Clean(text.ToString());
         }
-        finally { lastUse = DateTime.UtcNow; gate.Release(); }
+        finally { sleepTimer.Change(TimeSpan.FromMinutes(10), Timeout.InfiniteTimeSpan); gate.Release(); }
     }
 
-    private void DeepSleep()
+    public void ReleaseIdle()
     {
         if (!gate.Wait(0)) return;
         try
         {
-            if (DateTime.UtcNow - lastUse < TimeSpan.FromMinutes(10)) return;
             factory?.Dispose(); factory = null; loadedPath = null;
         }
         finally { gate.Release(); }
@@ -71,8 +69,8 @@ public sealed class WhisperEngine : IDisposable
 
     public void Dispose()
     {
-        sleepTimer.Dispose();
         gate.Wait();
+        sleepTimer.Dispose();
         try { factory?.Dispose(); factory = null; }
         finally { gate.Release(); }
     }

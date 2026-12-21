@@ -2,6 +2,7 @@ name: Voice performance checks
 on:
   push:
     branches: ['perf/voice-latency']
+    paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,3 +39,30 @@ jobs:
           Invoke-Check '--idle-memory-app' "$pwd" keep_ready
           Invoke-Check '--windows-turnaround-smoke' "$pwd/timing"
           Invoke-Check '--windows-automatic-monitor-smoke'
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: af3706348c813feda3b16cfe1d13d0d2930c7c20
+          persist-credentials: false
+          path: original
+      - name: Compare release through insertion dispatch on one Windows VM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tests = 'tests/SharpVoice.Tests'
+          $fixture = 'WindowsHelpSmoke.Performance.cs'
+          Copy-Item "$tests/$fixture" "original/$tests/$fixture"
+          $entry = Get-Content "$tests/Program.cs" | Where-Object { $_.StartsWith('if (args is ["--pipeline-benchmark"') }
+          $source = "original/$tests/Program.cs"
+          $anchor = 'if (args is ["--wake-idle-fixture"'
+          $before = Get-Content -Raw $source
+          if (!$entry -or !$before.Contains($anchor)) { throw 'Unable to inject the benchmark entry point' }
+          Set-Content $source ($before.Replace($anchor, "$entry`n$anchor"))
+          dotnet build "original/$tests/SharpVoice.Tests.csproj" -c Release
+          if ($LASTEXITCODE) { throw 'Baseline did not build' }
+          $exe = "$tests/bin/Release/net10.0/SharpVoice.Tests.exe"
+          & "./original/$exe" --pipeline-benchmark "$pwd" "$pwd/jfk.wav" before.txt
+          if ($LASTEXITCODE) { throw 'Baseline benchmark failed' }
+          & "./$exe" --pipeline-benchmark "$pwd" "$pwd/jfk.wav" after.txt
+          if ($LASTEXITCODE) { throw 'New benchmark failed' }
+          if ((Get-FileHash before.txt).Hash -ne (Get-FileHash after.txt).Hash) { throw 'Inserted text changed' }
+          Write-Host 'PASS identical insertion text across 9 paced turns'

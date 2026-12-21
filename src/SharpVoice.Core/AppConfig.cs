@@ -41,6 +41,8 @@ public sealed record AppConfig
     public bool AutomaticUpdates { get; init; } = true;
     public string UpdateAction { get; init; } = "install";
     public string Injection { get; init; } = "clipboard";
+    public bool AdaptivePaste { get; init; } = true;
+    public string CleanupLevel { get; init; } = "advanced";
     public int PasteDelayMs { get; init; } = 100;
     public int MaxRecordingSeconds { get; init; } = 120;
     public PillPosition? PillPosition { get; init; }
@@ -69,6 +71,7 @@ public sealed record AppConfig
         && SetupFinished == other.SetupFinished
         && AutomaticUpdates == other.AutomaticUpdates && UpdateAction == other.UpdateAction
         && Injection == other.Injection
+        && AdaptivePaste == other.AdaptivePaste && CleanupLevel == other.CleanupLevel
         && PasteDelayMs == other.PasteDelayMs
         && MaxRecordingSeconds == other.MaxRecordingSeconds
         && PillPosition == other.PillPosition
@@ -112,6 +115,7 @@ public sealed record AppConfig
         if (MinimumAiWords is < 0 or > 1000) throw new ArgumentException("Minimum words for AI must be between 0 and 1000. Use 0 to always refine.");
         if (Mode is not ("auto" or "prose" or "email" or "code" or "casual")) throw new ArgumentException("Unknown writing mode.");
         if (Injection is not ("typing" or "clipboard")) throw new ArgumentException("Choose typing or clipboard injection.");
+        if (CleanupLevel is not ("instant" or "smart" or "advanced")) throw new ArgumentException("Choose Instant, Smart or Advanced cleanup.");
         if (PasteDelayMs is < 0 or > 2000) throw new ArgumentException("Paste delay must be between 0 and 2000 ms.");
         if (MaxRecordingSeconds is < 1 or > 600) throw new ArgumentException("Recording limit must be between 1 and 600 seconds.");
         if (string.IsNullOrWhiteSpace(RefinementModel)) throw new ArgumentException("Refinement model cannot be empty.");
@@ -166,6 +170,9 @@ public static class ConfigManager
             UpdateAction = document.RootElement.TryGetProperty("update_action", out _) ? config.UpdateAction : "install",
             Backend = hasBackend ? config.Backend : "none",
             AskHotkey = hasAskHotkey ? config.AskHotkey : defaultAskHotkey,
+            // Preserve a custom compatibility delay on upgrade.
+            AdaptivePaste = document.RootElement.TryGetProperty("adaptive_paste", out _) ? config.AdaptivePaste : config.PasteDelayMs == 100,
+            CleanupLevel = config.CleanupLevel ?? "advanced",
             MinimumAiWords = hasMinimumAiWords ? config.MinimumAiWords : 8,
             MicrophoneActivation = hasMicrophoneActivation ? config.MicrophoneActivation : "on_hotkey",
             DictationWakePhrase = document.RootElement.TryGetProperty("dictation_wake_phrase", out _) ? config.DictationWakePhrase : "Hey SharpVoice Dictate",

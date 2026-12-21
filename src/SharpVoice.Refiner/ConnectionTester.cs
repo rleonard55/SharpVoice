@@ -19,7 +19,7 @@ public sealed class ConnectionTester(HttpClient http, IChatGptSessionProvider au
         if (backend == "none") throw new InvalidOperationException("Choose an AI provider before testing a connection.");
         var settings = new AppConfig { Backend = backend, RefinementModel = model, MinimumAiWords = 0 };
         settings.Validate();
-        var probe = new UnifiedRefiner(http, auth, geminiApi: geminiApi);
+        using var probe = new UnifiedRefiner(http, auth, geminiApi: geminiApi);
         var actualModel = "";
         probe.ModelResolved += actual => actualModel = actual;
         var watch = Stopwatch.StartNew();

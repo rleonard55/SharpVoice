@@ -27,14 +27,15 @@ internal sealed partial class SharpVoiceApp
             if (!enabled) StopAnswerSpeech();
             else if (answer is not null && phase == Phase.Idle && !pendingVoiceStart && !editorSession.Busy) StartAnswerSpeech(answer);
         };
-        desktop.AnswerStopRequested = () => { if (answerReply is not null) Cancel(); else { StopAnswerSpeech(); desktop.SetAnswerStatus("Stopped · Replay to Read Again"); } };
+        desktop.AnswerStopRequested = () => { if (answerReply is not null || desktop.AnswerDraftVisible) Cancel(); else { StopAnswerSpeech(); desktop.SetAnswerStatus("Stopped · Replay to Read Again"); } };
         desktop.AnswerReplayRequested = () => { if (answer is not null && phase == Phase.Idle && !pendingVoiceStart && !editorSession.Busy) StartAnswerSpeech(answer); };
         desktop.AnswerVoiceRequested = ToggleAnswerReply;
         desktop.AnswerReplyRequested = StartTypedAnswerReply;
-        desktop.AnswerClosed = () => { if (answerReply is not null) Cancel(); StopAnswerSpeech(); answer?.Ownership?.Dispose(); answer = null; };
+        desktop.AnswerClosed = () => { if (answerReply is not null || desktop.AnswerDraftVisible) Cancel(); StopAnswerSpeech(); answer?.Ownership?.Dispose(); answer = null; };
     }
     private void PresentAnswer(string text, string model, WindowTarget destination, AppConfig settings, DeferredDisposable<SelectionSnapshot> ownership, Guid historyId, string request, string? source, string conversationId)
     {
+        desktop.ClearAnswerDraft();
         desktop.HideAnswer();
         answer = new(text, destination, settings, ownership, historyId, source, conversationId);
         desktop.SetPreview(text, retain: true); UpdateHistory(historyId, text, "Answered · Not Inserted");
@@ -226,6 +227,8 @@ internal sealed partial class SharpVoiceApp
                 await preload;
                 var path = await models.EnsureAsync(settings.SpeechModel, _ => { }, ct);
                 var transcript = await speech.TranscribeAsync(path, audio.Samples, settings.Language, _ => { }, ct, fast: settings.FastTranscription);
+                Volatile.Write(ref decodedGeneration, id);
+                audio.Dispose(); // No PCM retained across provider or editor waits.
                 if (string.IsNullOrWhiteSpace(transcript)) throw new InvalidOperationException("No text transcribed · Try again or choose Type Reply");
                 await GenerateAnswerReplyAsync(context, transcript, id, ct);
             }
@@ -239,7 +242,12 @@ internal sealed partial class SharpVoiceApp
         var view = conversations.Get(context.ConversationId) ?? throw new OperationCanceledException();
         var lease = conversations.Begin(view.Id, request);
         string text;
-        try { text = await AnswerConversation.From(view, context.SelectedContext).ReplyAsync(refiner, request, context.Target?.ProcessName ?? "", context.Settings with { AnswerVerbosity = config.AnswerVerbosity }, timeout.Token); }
+        try { text = await AnswerConversation.From(view, context.SelectedContext).ReplyAsync(refiner, request, context.Target?.ProcessName ?? "", context.Settings with { AnswerVerbosity = config.AnswerVerbosity }, timeout.Token,
+            chunk => desktop.Post(() =>
+            {
+                if (id == generation && !ct.IsCancellationRequested && ReferenceEquals(answerReply, context) && ReferenceEquals(answer, context))
+                    desktop.SetAnswerDraft(chunk, recordingModel, followUp: true);
+            })); }
         catch { conversations.Cancel(lease); throw; }
         if (ct.IsCancellationRequested) { conversations.Cancel(lease); ct.ThrowIfCancellationRequested(); }
         if (!CompleteAskTurn(lease, text, "Answered")) throw new OperationCanceledException();
@@ -264,6 +272,7 @@ internal sealed partial class SharpVoiceApp
     {
         if (generation != id || !ReferenceEquals(answerReply, context)) return;
         if (phase == Phase.Cancelling && !canceled) return; // Wait until native microphone closure has completed.
+        desktop.ClearAnswerDraft();
         answerReply = null; phase = Phase.Idle; desktop.SetRecording(false); desktop.SetActive(false);
         desktop.SetAnswerReplyState(false);
         if (speechWork.IsCompleted) RestoreSpeechInput(); PublishWorkspace();

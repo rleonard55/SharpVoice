@@ -25,6 +25,7 @@ internal sealed partial class SharpVoiceApp
             editorBridge.Start();
             editorTimer = new Timer(_ => desktop.Post(() =>
             {
+                if (lifetime.IsCancellationRequested) return;
                 if (editorHotkey.Pending && (editorHotkey.Expired(DateTimeOffset.UtcNow) || !EditorHotkeyFocused()))
                 {
                     CancelEditorHotkey(); desktop.ResetRecordingGesture();
@@ -32,7 +33,9 @@ internal sealed partial class SharpVoiceApp
                 }
                 if (editorHotkey.Active && editorHotkey.Mode == VoiceMode.AskAi && workspaceAsking && !EditorHotkeyFocused()) Cancel();
                 if (editorSession.Busy && (editorSession.IsExpired(DateTimeOffset.UtcNow) || editorSession.State != "applying" && !EditorWindowFocused())) Cancel();
-            }), null, 500, 500);
+                if (editorHotkey.Pending || editorSession.Busy || editorHotkey.Active && workspaceAsking)
+                    editorTimer?.Change(500, Timeout.Infinite);
+            }));
         }
         catch { editorBridge?.Dispose(); editorBridge = null; desktop.SetStatus("VS Code integration unavailable. Check access to your local SharpVoice editor folder.", isError: true); }
     }
@@ -80,6 +83,7 @@ internal sealed partial class SharpVoiceApp
                     if (fromHotkey && effective.Backend == "none") throw new InvalidOperationException("Editor code dictation needs an AI provider. Choose one in AI & Models or this editor's App Profile.");
                     if (effective.Backend == "none" && frame.Instruction is not null && EditorShortcuts.Match(frame.Instruction) is not ("comment" or "uncomment" or "format")) throw new InvalidOperationException("Choose an AI provider in SharpVoice AI & Models or this editor's app profile first.");
                     if (frame.Instruction is null && !microphoneReady || frame.Context is null) throw new InvalidOperationException("Editor context or microphone is unavailable.");
+                    editorTimer?.Change(500, Timeout.Infinite);
                     editorSession.Start(frame.Id, frame.Mode ?? "", frame.Context, DateTimeOffset.UtcNow); editorCustomExpanded = frame.State == "expanded"; editorWindow = window;
                     recordingConfig = fromHotkey ? effective : effective with { RecordingGesture = "toggle" }; recordingModel = "";
                     workspaceMode = frame.Mode == "edit" ? "edit" : "dictate"; workspaceContext = frame.Context; workspaceIncludeFile = false;
@@ -187,6 +191,8 @@ internal sealed partial class SharpVoiceApp
                 await preload;
                 var path = await models.EnsureAsync(settings.SpeechModel, _ => { }, ct);
                 var transcript = await speech.TranscribeAsync(path, audio.Samples, settings.Language, _ => { }, ct, fast: settings.FastTranscription);
+                Volatile.Write(ref decodedGeneration, id);
+                audio.Dispose(); // No PCM retained across provider or editor waits.
                 if (string.IsNullOrWhiteSpace(transcript)) throw new InvalidOperationException("No text was transcribed. No AI request was made.");
                 desktop.Post(() => { if (generation == id) desktop.SetPreview(transcript, retain: true); });
                 await GenerateEditorAsync(transcript, id, ct);

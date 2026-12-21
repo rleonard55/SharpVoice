@@ -92,7 +92,24 @@ public sealed class AudioRecording : IDisposable
     private readonly int count;
     private readonly ArrayPool<float> pool;
     public bool HasSpeech { get; }
-    public ReadOnlyMemory<float> Samples => (buffer ?? throw new ObjectDisposedException(nameof(AudioRecording))).AsMemory(0, count);
+    private CaptureBlocks? blocks;
+    internal AudioRecording(CaptureBlocks owned, int count, bool hasSpeech)
+    {
+        blocks = owned; this.count = count; HasSpeech = hasSpeech; pool = ArrayPool<float>.Shared;
+    }
+    public ReadOnlyMemory<float> Samples
+    {
+        get
+        {
+            lock (poolGate)
+            {
+                // Only the consuming worker joins long recordings, outside the device lock.
+                if (blocks is not null) { buffer = blocks.TakeContiguous(count); blocks = null; }
+                return (buffer ?? throw new ObjectDisposedException(nameof(AudioRecording))).AsMemory(0, count);
+            }
+        }
+    }
+    private readonly object poolGate = new();
 
     public AudioRecording(float[] buffer, int count, bool hasSpeech, ArrayPool<float>? pool = null)
     {
@@ -102,7 +119,11 @@ public sealed class AudioRecording : IDisposable
     }
     public void Dispose()
     {
-        var owned = Interlocked.Exchange(ref buffer, null);
-        if (owned is not null) pool.Return(owned, clearArray: true);
+        lock (poolGate)
+        {
+            blocks?.Dispose(); blocks = null;
+            if (buffer is not null) pool.Return(buffer, clearArray: true);
+            buffer = null;
+        }
     }
 }

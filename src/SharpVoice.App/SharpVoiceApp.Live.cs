@@ -18,11 +18,15 @@ internal sealed partial class SharpVoiceApp
         lock (liveGate)
         {
             var revision = ++liveRevision;
-            liveTranscription = new(() => activeRecorder.Snapshot(8), async (audio, ct) =>
+            var draft = new IncrementalDraft();
+            int voiced = 0, start = 0, end = 0;
+            bool pause = false;
+            liveTranscription = new(() => activeRecorder.NextDraft(draft.NextStart, ref voiced, out start, out end, out pause), async (audio, ct) =>
             {
                 await previous.WaitAsync(ct).ConfigureAwait(false); await ready.WaitAsync(ct).ConfigureAwait(false);
                 var path = await models.EnsureAsync(settings.SpeechModel, _ => { }, ct);
-                return await speech.TranscribeAsync(path, audio, settings.Language, _ => { }, ct, wakeSession is not null ? WakePhrases.VocabularyPrompt(settings) : "", fast: settings.FastTranscription && wakeSession is null);
+                var result = await speech.TranscribeAsync(path, audio, settings.Language, _ => { }, ct, wakeSession is not null ? WakePhrases.VocabularyPrompt(settings) : "", fast: settings.FastTranscription && wakeSession is null);
+                return draft.Append(result, start, end, pause);
             }, (text, sequence) => desktop.Post(() =>
             {
                 if (revision != liveRevision || generation != id || phase != Phase.Recording || lifetime.IsCancellationRequested) return;

@@ -61,9 +61,13 @@ public sealed class AnswerConversation
         var conversation = new AnswerConversation(exchanges, source) { structured = true, editorContext = editorContext };
         return FollowUpAnswer.FromCompletedResponse(await conversation.ReplyAsync(refiner, request, process, config, ct));
     }
-    public async Task<string> ReplyAsync(UnifiedRefiner refiner, string request, string process, AppConfig config, CancellationToken ct)
+    public async Task<string> ReplyAsync(UnifiedRefiner refiner, string request, string process, AppConfig config, CancellationToken ct, Action<string>? preview = null)
     {
-        var result = await refiner.RefineAsync(request, process, config, _ => { }, ct, askAi: true, forceCleanup: true, answerConversation: this).ConfigureAwait(false);
+        void OnPreview(string value)
+        {
+            if (!structured && !ct.IsCancellationRequested && !string.IsNullOrWhiteSpace(value)) preview?.Invoke(value);
+        }
+        var result = await refiner.RefineAsync(request, process, config, OnPreview, ct, askAi: true, forceCleanup: true, answerConversation: this).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(result) || result.Length > 200000) throw new InvalidDataException("The AI returned an empty or oversized answer. Try again.");
         return result;

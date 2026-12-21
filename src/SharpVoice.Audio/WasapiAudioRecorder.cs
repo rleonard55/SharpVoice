@@ -23,7 +23,7 @@ public sealed partial class WasapiAudioRecorder : IDisposable
     private readonly Thread worker;
     private readonly int maxSamples;
     private readonly string deviceId;
-    private float[]? recording;
+    private CaptureBlocks? recording;
     private int recordingCount;
     private TaskCompletionSource<AudioRecording>? completion;
     private int postRollRemaining = -1;
@@ -87,12 +87,12 @@ public sealed partial class WasapiAudioRecorder : IDisposable
             if (failure is not null) throw new InvalidOperationException("Microphone capture stopped. Restart SharpVoice.", failure);
             if (paused) throw new InvalidOperationException("Microphone capture is paused.");
             if (recording is not null) throw new InvalidOperationException("Already recording.");
-            recording = ArrayPool<float>.Shared.Rent(maxSamples);
+            recording = new CaptureBlocks(maxSamples);
             wakeRecording = false;
-            recordingCount = keepReady ? preRoll.CopyTo(recording.AsSpan(0, maxSamples)) : 0;
+            recordingCount = keepReady ? preRoll.CopyTo(recording.First) : 0;
             // Pre-roll contains gated samples; include audible speech that started just before the key.
             voicedSamples = 0;
-            for (var i = 0; i < recordingCount; i++) if (recording[i] != 0) voicedSamples++;
+            for (var i = 0; i < recordingCount; i++) if (recording.First[i] != 0) voicedSamples++;
             postRollRemaining = -1;
             completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
             recordingReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -110,24 +110,64 @@ public sealed partial class WasapiAudioRecorder : IDisposable
             if (disposed || recording is null || recordingCount < SampleRate / 2) return null;
             var count = Math.Min(recordingCount, SampleRate * maxSeconds);
             var copy = ArrayPool<float>.Shared.Rent(count);
-            recording.AsSpan(recordingCount - count, count).CopyTo(copy);
+            recording.CopyTo(recordingCount - count, copy.AsSpan(0, count));
             var audible = 0; for (var i = 0; i < count; i++) if (copy[i] != 0) audible++;
             return new(copy, count, audible >= SampleRate / 20);
         }
     }
 
-    public async Task<AudioRecording> EndAsync(CancellationToken cancellationToken)
+    // One call per preview attempt. A long quiet interval never re-decodes old speech.
+    public AudioRecording? NextDraft(int nextStart, ref int previousVoiced, out int start, out int end, out bool pause)
+    {
+        lock (gate)
+        {
+            end = recordingCount;
+            start = Math.Max(nextStart, end - 8 * SampleRate);
+            pause = sampleCursor - lastAudibleSample >= SampleRate / 4;
+            if (recording is null || end - start < SampleRate / 2 || voicedSamples == previousVoiced) return null;
+            previousVoiced = voicedSamples;
+            var count = end - start;
+            var copy = ArrayPool<float>.Shared.Rent(count);
+            recording.CopyTo(start, copy.AsSpan(0, count));
+            return new(copy, count, voicedSamples >= SampleRate / 20);
+        }
+    }
+
+    public Task<AudioRecording> EndAsync(CancellationToken cancellationToken) =>
+        EndAsync(cancellationToken, null);
+
+    public async Task<AudioRecording> EndAsync(CancellationToken cancellationToken, Action<AudioRecording>? forecast)
     {
         Task<AudioRecording> result;
+        AudioRecording? predicted = null;
         lock (gate)
         {
             if (completion is null) throw new InvalidOperationException("No recording is active.");
-            if (recording is not null) postRollRemaining = SampleRate / 20;
+            if (recording is not null)
+            {
+                postRollRemaining = SampleRate / 20;
+                // Overlap the tail wait with final recognition only after observed silence.
+                // No capture settings, sample counts or real audio are modified.
+                var length = recordingCount + postRollRemaining;
+                if (forecast is not null && !wakeRecording && voicedSamples >= SampleRate / 20
+                    && length <= Math.Min(maxSamples, 15 * SampleRate) && sampleCursor - lastAudibleSample >= SampleRate / 8)
+                {
+                    var data = ArrayPool<float>.Shared.Rent(length);
+                    recording.CopyTo(0, data.AsSpan(0, recordingCount));
+                    data.AsSpan(recordingCount, postRollRemaining).Clear();
+                    predicted = new(data, length, true);
+                }
+            }
             result = completion.Task;
         }
         AudioRecording? audio = null;
         try
         {
+            if (predicted is not null)
+            {
+                try { forecast!(predicted); }
+                catch { predicted.Dispose(); throw; }
+            }
             audio = await result.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken);
             Task closed;
             lock (gate)
@@ -152,7 +192,7 @@ public sealed partial class WasapiAudioRecorder : IDisposable
     {
         lock (gate)
         {
-            if (recording is not null) ArrayPool<float>.Shared.Return(recording, clearArray: true);
+            if (recording is not null) recording.Dispose();
             recording = null;
             recordingReady?.TrySetCanceled();
             if (completion?.Task.IsCompletedSuccessfully == true) completion.Task.Result.Dispose();
@@ -181,7 +221,7 @@ public sealed partial class WasapiAudioRecorder : IDisposable
                 ResetWakeCapture(); preRoll.Clear(); filter = new();
                 if (recording is not null && wakeRecording)
                 {
-                    ArrayPool<float>.Shared.Return(recording, true); recording = null;
+                    recording.Dispose(); recording = null;
                     completion!.TrySetException(new InvalidOperationException("Microphone audio was interrupted. Please say the wake phrase and request again."));
                     interrupted = true; configurationChanged.Set();
                 }
@@ -196,7 +236,7 @@ public sealed partial class WasapiAudioRecorder : IDisposable
             {
                 var count = Math.Min(samples.Length, maxSamples - recordingCount);
                 if (postRollRemaining >= 0) count = Math.Min(count, postRollRemaining);
-                samples[..count].CopyTo(recording.AsSpan(recordingCount));
+                recording.Write(recordingCount, samples[..count]);
                 recordingCount += count;
                 if (levelDb >= noiseGateDb) voicedSamples += count;
                 if (postRollRemaining >= 0) postRollRemaining -= count;
@@ -288,7 +328,7 @@ public sealed partial class WasapiAudioRecorder : IDisposable
             lock (gate)
             {
                 failure = ex;
-                if (recording is not null) ArrayPool<float>.Shared.Return(recording, clearArray: true);
+                if (recording is not null) recording.Dispose();
                 recording = null;
                 recordingReady?.TrySetException(ex);
                 completion?.TrySetException(ex);

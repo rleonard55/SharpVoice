@@ -54,7 +54,18 @@ public sealed partial class NativeDesktop : IDisposable
     public Func<bool>? IsClaudeSignedIn { get; set; }
     public Func<bool>? IsChatGptSignedIn { get; set; }
     public Func<bool>? IsAuthenticationBusy { get; set; }
-    public nint SettingsHandle => settingsWindow;
+    internal bool SettingsBuilt => tabControl != 0;
+    public nint SettingsHandle { get { EnsureSettings(); return settingsWindow; } }
+    private void EnsureSettings()
+    {
+        if (SettingsBuilt || settingsWindow == 0 || disposed) return;
+        providerIcons = new ProviderIcons();
+        BuildSettings();
+        Win32.SetWindowTextW(previewControl, lastText);
+        UpdateHelp("Status", StatusHelp());
+        if (lastTiming is not null) SetTurnaround(lastTiming);
+        ApplyTheme();
+    }
     public bool IsPaused => paused;
 
     public NativeDesktop(AppConfig config, Func<ThemeColors>? themeProvider = null, Func<nint>? foregroundWindowProvider = null, Action<string, nint>? copyDiagnostics = null, Action<string>? openDiagnosticsUrl = null)
@@ -72,7 +83,6 @@ public sealed partial class NativeDesktop : IDisposable
         if (current is not null) throw new InvalidOperationException("Only one desktop UI can run.");
         current = this;
         icons = new MicrophoneIcons();
-        providerIcons = new ProviderIcons();
         if (audioFeedback) sounds = new SoundCues();
         CreateThemeBrushes();
         RegisterWindowClass();
@@ -85,7 +95,6 @@ public sealed partial class NativeDesktop : IDisposable
         hudWindow = Create(0x08080088, "SharpVoice.Native", "SharpVoice HUD", 0x80000000, pill.X, pill.Y, PillLayout.Width, PillLayout.Height, 0, 0);
         Win32.SetLayeredWindowAttributes(hudWindow, 0, PillLayout.Opacity, 2);
         ApplyPillRegion();
-        BuildSettings();
         if (integrateShell) InstallTray();
         ApplyMicrophoneIcon();
         if (integrateShell) hook = new GlobalKeyboardHook(config.Hotkey, config.AskHotkey, mode => Post(() => { if (VoicePressed is not null) VoicePressed(mode); else Pressed?.Invoke(); }), () => Post(() => Released?.Invoke()), config.RecordingGesture == "toggle");
@@ -143,7 +152,7 @@ public sealed partial class NativeDesktop : IDisposable
         }
         else feedback.ClearError();
         ApplyMicrophoneIcon();
-        Win32.SetWindowTextW(statusControl, SettingsStatus(text, isError));
+        if (statusControl != 0) Win32.SetWindowTextW(statusControl, SettingsStatus(text, isError));
         UpdateHelp("Status", StatusHelp());
         RefreshAuthentication();
         UpdateTrayTip();
@@ -190,9 +199,9 @@ public sealed partial class NativeDesktop : IDisposable
     public void SetPreview(string text, bool retain = false)
     {
         hudPreview = text;
-        Win32.SetWindowTextW(previewControl, text);
+        if (previewControl != 0) Win32.SetWindowTextW(previewControl, text);
         if (retain) lastText = text;
-        Win32.EnableWindow(Win32.GetDlgItem(settingsWindow, 104), lastText.Length > 0 ? 1 : 0);
+        if (SettingsBuilt) Win32.EnableWindow(Win32.GetDlgItem(settingsWindow, 104), lastText.Length > 0 ? 1 : 0);
         Win32.InvalidateRect(hudWindow, 0, 0);
     }
 
@@ -204,7 +213,7 @@ public sealed partial class NativeDesktop : IDisposable
         RefreshInputMonitoring();
         RefreshHistoryRetryControls();
         RefreshConnectionTestControls();
-        Win32.ShowWindow(cancelButton, active ? 5 : 0);
+        if (cancelButton != 0) Win32.ShowWindow(cancelButton, active ? 5 : 0);
         Win32.KillTimer(hudWindow, 2);
         if (active)
         {
@@ -219,7 +228,7 @@ public sealed partial class NativeDesktop : IDisposable
         }
     }
 
-    private void ShowSettings() { ApplyTheme(); RequestModelsRefresh(); Win32.ShowWindow(settingsWindow, 5); RefreshInputMonitoring(); Win32.SetTimer(settingsWindow, 3, 100, 0); Win32.SetForegroundWindow(settingsWindow); }
+    private void ShowSettings() { EnsureSettings(); ApplyTheme(); RequestModelsRefresh(); Win32.ShowWindow(settingsWindow, 5); RefreshInputMonitoring(); Win32.SetTimer(settingsWindow, 3, 100, 0); Win32.SetForegroundWindow(settingsWindow); }
     private void CopyLast()
     {
         if (lastText.Length == 0) throw new InvalidOperationException("No completed transcript to copy yet.");

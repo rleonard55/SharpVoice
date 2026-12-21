@@ -18,13 +18,15 @@ public sealed class LiveTranscription : IAsyncDisposable
         var token = stop.Token;
         work = Task.Run(async () =>
         {
-            var sequence = 0; var nextDelay = delay;
+            // Short hotkey turns should not contend with a draft for the one inference gate.
+            var sequence = 0; var nextDelay = cadence ?? TimeSpan.FromSeconds(3);
             try
             {
                 while (true)
                 {
                     await Task.Delay(nextDelay, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
+                    nextDelay = delay;
                     using var audio = snapshot();
                     if (audio is null || !audio.HasSpeech || audio.Samples.Length < 8000) continue;
                     var clock = Stopwatch.StartNew();

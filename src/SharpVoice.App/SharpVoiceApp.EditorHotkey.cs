@@ -40,6 +40,7 @@ internal sealed partial class SharpVoiceApp
             desktop.ResetRecordingGesture(); return true;
         }
         StopAnswerSpeech(); desktop.HideAnswer();
+        editorTimer?.Change(500, Timeout.Infinite);
         var request = editorHotkey.Begin(DateTimeOffset.UtcNow, mode); editorHotkeyTarget = window; editorHotkeyClient = client;
         LastUpdateActivity = Environment.TickCount64;
         desktop.SetActive(true); desktop.SetStatus("Connecting to the editor · Wait for the start tone…", true);

@@ -26,8 +26,42 @@ public sealed partial class NativeDesktop
     private readonly Dictionary<nint, int> answerButtons = [];
     internal nint AnswerWindow => answerWindow;
     public nint ResponseHandle => answerWindow;
+    public bool AnswerDraftVisible { get; private set; }
+    private bool draftIsReply;
+    private void EnableAnswerActions(bool enabled)
+    {
+        foreach (var id in new[] { 4502, 4503, 4509, 4510, 4511, 4512, 4513, 4514 })
+            Win32.EnableWindow(Win32.GetDlgItem(answerWindow, id), enabled ? 1 : 0);
+    }
+    public void SetAnswerDraft(string text, string model, bool followUp)
+    {
+        if (!AnswerDraftVisible)
+        {
+            if (!followUp) ShowAnswer("", model);
+            if (answerWindow == 0 || Win32.IsWindowVisible(answerWindow) == 0) return;
+            AnswerDraftVisible = true;
+            draftIsReply = followUp;
+            EnableAnswerActions(false);
+            SetAnswerStatus("Receiving answer · Preview only");
+        }
+        // Leave answerContent, clipboard, conversation and speech untouched.
+        Win32.SetWindowTextW(answerText, text);
+    }
+    public void ClearAnswerDraft()
+    {
+        if (!AnswerDraftVisible) return;
+        AnswerDraftVisible = false;
+        EnableAnswerActions(true);
+        Win32.SetWindowTextW(answerText, answerContent);
+        if (!draftIsReply)
+        {
+            StopAnswerClickObservation();
+            Win32.ShowWindow(answerWindow, 0);
+        }
+    }
     public unsafe void ShowAnswer(string text, string model)
     {
+        ClearAnswerDraft();
         if (answerWindow == 0)
         {
             Win32.SystemParametersInfoW(0x30, 0, out var work, 0);
@@ -99,6 +133,7 @@ public sealed partial class NativeDesktop
         if (answerWindow == 0 || Win32.IsWindowVisible(answerWindow) == 0) return;
         StopAnswerClickObservation();
         Win32.ShowWindow(answerWindow, 0); ClearControlHover(); AnswerClosed?.Invoke();
+        ClearAnswerDraft();
         answerContent = ""; Win32.SetWindowTextW(answerText, "");
         Win32.SetWindowTextW(answerInput, "");
     }
@@ -107,6 +142,7 @@ public sealed partial class NativeDesktop
         if (hwnd == 0 || hwnd != answerWindow) return false;
         if (message == 0x10) { HideAnswer(); return true; }
         if (message != 0x111 || wParam >> 16 != 0) return false;
+        if (AnswerDraftVisible && (int)(wParam & 0xFFFF) is not (2 or 4501 or 4505)) return true;
         switch ((int)(wParam & 0xFFFF))
         {
             case 2: case 4505: HideAnswer(); break;

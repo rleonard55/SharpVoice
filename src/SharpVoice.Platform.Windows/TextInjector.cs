@@ -31,9 +31,13 @@ public sealed record WindowTarget(nint Handle, uint ProcessId, nint Focus, strin
 
 public static class TextInjector
 {
+    public static int RemainingDelay(SharpVoice.Core.AppConfig config, long elapsedMs) =>
+        config.AdaptivePaste && config.Injection == "clipboard"
+            ? (int)Math.Max(0, config.PasteDelayMs - Math.Max(0, elapsedMs)) : config.PasteDelayMs;
+
     public static async Task InsertAsync(string text, WindowTarget target, string method, int delayMs, CancellationToken ct, SelectionSnapshot? selection = null)
     {
-        await Task.Delay(delayMs, ct);
+        if (delayMs > 0) await Task.Delay(delayMs, ct);
         var deadline = Environment.TickCount64 + 2000;
         while (ModifiersDown())
         {

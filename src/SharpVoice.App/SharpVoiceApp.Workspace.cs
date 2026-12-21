@@ -184,6 +184,8 @@ internal sealed partial class SharpVoiceApp
                 if (!audio.HasSpeech) throw new InvalidOperationException("No speech detected · Try again or type your request");
                 await preload; var path = await models.EnsureAsync(settings.SpeechModel, _ => { }, ct);
                 var transcript = await speech.TranscribeAsync(path, audio.Samples, settings.Language, _ => { }, ct, fast: settings.FastTranscription);
+                Volatile.Write(ref decodedGeneration, id);
+                audio.Dispose(); // No PCM retained across provider or editor waits.
                 if (string.IsNullOrWhiteSpace(transcript)) throw new InvalidOperationException("No text transcribed · Try again or type your request");
                 await GenerateWorkspaceAnswer(transcript, id, ct);
             }

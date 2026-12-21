@@ -13,7 +13,7 @@ public sealed class HistoryRefiner(HttpClient http, IChatGptSessionProvider auth
         DictationHistory.Validate(entry);
         var config = entry.Settings with { Backend = backend, RefinementModel = model };
         config.Validate();
-        var refiner = new UnifiedRefiner(http, auth);
+        using var refiner = new UnifiedRefiner(http, auth);
         var actualModel = backend == "none" ? "" : model;
         refiner.ModelResolved += actual => actualModel = actual;
         var text = await refiner.RefineAsync(entry.PreparedText, entry.AppName, config, _ => { }, ct, entry.SourceText, entry.AskAi, allowModelDownload: false, forceCleanup: true);

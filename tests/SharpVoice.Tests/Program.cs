@@ -12,6 +12,22 @@ using SharpVoice.Refiner.Auth;
 using SharpVoice.Speech;
 using SharpVoice.UI;
 
+if (args is ["--pipeline-benchmark", var pipelineRoot, var pipelineAudio, var pipelineOutput]) { WindowsHelpSmoke.RunPipeline(pipelineRoot, pipelineAudio, pipelineOutput); return 0; }
+if (args is ["--compact-cleanup-benchmark"])
+{
+    using var http = new HttpClient();
+    using var cleanup = new EmbeddedRefiner(http);
+    using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+    const string input = "hello world this is a test";
+    for (int pass = 0; pass < 2; pass++)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var result = await cleanup.RefineAsync(input, PromptTemplates.For("prose", new AppConfig { CleanupLevel = "smart" }), _ => { }, timeout.Token, allowDownload: false);
+        Console.WriteLine($"Compact cleanup pass={pass} time_ms={clock.ElapsedMilliseconds} result={result}");
+    }
+    return 0;
+}
+if (args is ["--replay-benchmark", var replayModel, var replayFolder, var replayOutput]) { await ReplayBenchmark.Run(replayModel, replayFolder, replayOutput); return 0; }
 if (args is ["--wake-idle-fixture", var wakeIdleMode]) { await WakeIdleChecks.RunFixture(wakeIdleMode == "on"); return 0; }
 if (args is ["--wake-idle-check"]) { await WakeIdleChecks.CaptureDoesNotBlockIdle(); Console.WriteLine("PASS wake idle and microphone lock ordering."); return 0; }
 if (args is ["--idle-memory-app", var idleModelRoot, var memoryActivation]) { WindowsHelpSmoke.RunIdleMemoryApp(idleModelRoot, memoryActivation); return 0; }

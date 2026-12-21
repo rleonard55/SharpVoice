@@ -1,5 +1,3 @@
-using System.Buffers;
-
 namespace SharpVoice.Audio;
 
 public delegate void WakeAudioHandler(ReadOnlySpan<float> samples, long firstSample, long epoch);
@@ -37,11 +35,11 @@ public sealed partial class WasapiAudioRecorder
             if (failure is not null || paused || !captureRunning || !wakeListening || wakeBuffer is null || epoch != captureEpoch)
                 throw new InvalidOperationException("Wake microphone changed or paused. Please say the phrase again.");
             if (recording is not null) throw new InvalidOperationException("Already recording.");
-            var owned = ArrayPool<float>.Shared.Rent(maxSamples);
-            try { recordingCount = wakeBuffer.CopyFrom(startSample, SampleRate / 5, owned.AsSpan(0, maxSamples)); }
-            catch { ArrayPool<float>.Shared.Return(owned, true); throw; }
+            var owned = new CaptureBlocks(maxSamples, wake: true);
+            try { recordingCount = wakeBuffer.CopyFrom(startSample, SampleRate / 5, owned.First); }
+            catch { owned.Dispose(); throw; }
             recording = owned; wakeRecording = true; voicedSamples = 0;
-            for (var i = 0; i < recordingCount; i++) if (recording[i] != 0) voicedSamples++;
+            for (var i = 0; i < recordingCount; i++) if (recording.First[i] != 0) voicedSamples++;
             postRollRemaining = -1;
             completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
             recordingReady = new(TaskCreationOptions.RunContinuationsAsynchronously); recordingReady.SetResult();

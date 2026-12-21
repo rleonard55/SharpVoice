@@ -118,6 +118,7 @@ public sealed partial class NativeDesktop
         promptDrafts["code"] = config.CodePrompt; promptDrafts["casual"] = config.CasualPrompt;
         fields["ModePrompt"] = Control("EDIT", config.ProsePrompt, 0x00A11044, 40, 427, 635, 78, 1012);
 
+        AddChoice("Dictation Cleanup", "CleanupLevel", 510, config.CleanupLevel, 1044);
         buildingPage = 3;
         string[] presets = ["Ctrl + Alt", "Ctrl + Alt + Shift", .. Enumerable.Range(1, 24).Select(x => $"F{x}"), HotkeyDefinition.DisplayName(config.Hotkey), HotkeyDefinition.DisplayName(config.AskHotkey)];
         var shortcuts = presets.Distinct().ToArray();
@@ -135,6 +136,7 @@ public sealed partial class NativeDesktop
         AddEdit("Insertion Delay · ms", "PasteDelayMs", 252, config.PasteDelayMs.ToString(CultureInfo.InvariantCulture), 1007);
         AddEdit("Recording Limit · sec", "MaxRecordingSeconds", 308, config.MaxRecordingSeconds.ToString(CultureInfo.InvariantCulture), 1010);
 
+        AddChoice("Clipboard Timing", "AdaptivePaste", 364, config.AdaptivePaste ? "on" : "off", 1045);
         buildingPage = 5;
         AddChoice("Start On Sign-In", "StartOnLogin", 196, config.StartOnLogin ? "On" : "Off", 1020);
 
@@ -335,6 +337,7 @@ public sealed partial class NativeDesktop
             PersistHistory = SelectedChoice("PersistHistory") == "saved",
             SpeechModel = SelectedChoice("SpeechModel"), Backend = SelectedChoice("Backend"),
             RefinementModel = SelectedModelId(), Mode = SelectedChoice("Mode"),
+            CleanupLevel = SelectedChoice("CleanupLevel"), AdaptivePaste = SelectedChoice("AdaptivePaste") == "on",
             MinimumAiWords = int.Parse(Text(fields["MinimumAiWords"]), CultureInfo.InvariantCulture),
             NoiseGateDb = float.Parse(Text(fields["NoiseGateDb"]), CultureInfo.InvariantCulture),
             StartOnLogin = SelectedChoice("StartOnLogin") == "On",

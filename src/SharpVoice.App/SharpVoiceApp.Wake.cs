@@ -27,7 +27,10 @@ internal sealed partial class SharpVoiceApp
             var stopping = StopWakeAsync(); preloads.Add(stopping);
             SetWakeState(new("canceled", 0, null, "Preparation canceled · Hotkeys still work. Choose Retry to enable wake listening."));
         };
-        wakeTimer = new Timer(_ => desktop.Post(() => { if (!lifetime.IsCancellationRequested) { RefreshWakeListening(); ReclaimIdleMemory(); } }), null, 100, 100);
+        wakeTimer = new Timer(_ => desktop.Post(() =>
+        {
+            if (!lifetime.IsCancellationRequested && config.WakePhrasesEnabled) RefreshWakeListening();
+        }));
     }
     private void SetWakeState(WakePreparation state)
     {
@@ -36,6 +39,7 @@ internal sealed partial class SharpVoiceApp
     }
     private void RestartWake()
     {
+        wakeTimer?.Change(Timeout.Infinite, Timeout.Infinite);
         var previous = wakeWork; var settings = config; WakeWhisperDetector? old; long revision;
         var priorOwner = wakePreparation; priorOwner?.Cancel();
         var owner = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token); wakePreparation = owner;
@@ -69,7 +73,7 @@ internal sealed partial class SharpVoiceApp
                 {
                     if (revision == wakeGeneration && !ct.IsCancellationRequested) { wakeDetector = candidate; candidate = null; }
                 }
-                desktop.Post(() => { if (revision == wakeGeneration && !ct.IsCancellationRequested && !lifetime.IsCancellationRequested) { SetWakeState(new("ready", 0, null, "Wake Detector Ready")); RefreshWakeListening(); } });
+                desktop.Post(() => { if (revision == wakeGeneration && !ct.IsCancellationRequested && !lifetime.IsCancellationRequested) { SetWakeState(new("ready", 0, null, "Wake Detector Ready")); wakeTimer?.Change(100, 100); RefreshWakeListening(); } });
             }
             catch (OperationCanceledException) when (owner.IsCancellationRequested) { }
             catch (Exception ex) { desktop.Post(() => { if (revision == wakeGeneration && !lifetime.IsCancellationRequested) SetWakeState(new("unavailable", 0, null, "Wake Detection Unavailable · " + ex.Message + " Hotkeys still work.")); }); }
@@ -143,6 +147,7 @@ internal sealed partial class SharpVoiceApp
     }
     private async Task StopWakeAsync()
     {
+        if (!lifetime.IsCancellationRequested) wakeTimer?.Change(Timeout.Infinite, Timeout.Infinite);
         wakePreparation?.Cancel(); WakeWhisperDetector? old;
         lock (wakeGate) { ++wakeGeneration; old = wakeDetector; wakeDetector = null; }
         recorder.SetWakeListening(false, null);

@@ -33,12 +33,12 @@ internal sealed class AppUpdateHost : IDisposable
             nextCheck = Environment.TickCount64 + 30_000; lastBusy = Environment.TickCount64;
             Render(updates.View);
         };
-        Render(updates.View);
         timer = new Timer(_ =>
         {
             if (disposed || Interlocked.Exchange(ref queued, 1) != 0) return;
             desktop.Post(() => { Interlocked.Exchange(ref queued, 0); if (!disposed) Tick(); });
-        }, null, 1000, 1000);
+        });
+        Render(updates.View);
     }
     private async Task InstallAndRestartAsync()
     {
@@ -47,13 +47,24 @@ internal sealed class AppUpdateHost : IDisposable
         {
             if (disposed) return;
             manualRestartPending = true;
+            Schedule();
             RequestRestart(manual: true, TimeSpan.Zero);
         });
     }
     private void Render(AppUpdateView view)
     {
         desktop.SetUpdateView(view);
+        Schedule();
         if (view.ReadyVersion != observedReady) { observedReady = view.ReadyVersion; readyAt = Environment.TickCount64; }
+    }
+    private void Schedule()
+    {
+        if (disposed || RestartRequested) return;
+        var pending = manualRestartPending || updates.View.ReadyVersion is not null ||
+            updates.View.AvailableVersion is { } release && release != notified;
+        var due = pending ? 1000 : automatic && !updates.View.Busy
+            ? Math.Max(1000, nextCheck - Environment.TickCount64) : Timeout.Infinite;
+        timer.Change(due, Timeout.Infinite);
     }
     private void Tick()
     {
@@ -68,6 +79,7 @@ internal sealed class AppUpdateHost : IDisposable
         }
         var quiet = TimeSpan.FromMilliseconds(Math.Max(0, now - Math.Max(Math.Max(lastBusy, readyAt), app.LastUpdateActivity)));
         RequestRestart(manual: manualRestartPending, quiet);
+        Schedule();
     }
     private void RequestRestart(bool manual, TimeSpan quiet)
     {

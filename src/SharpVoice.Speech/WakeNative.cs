@@ -11,7 +11,7 @@ internal static unsafe partial class WakeNative
         NativeLibrary.SetDllImportResolver(typeof(WakeNative).Assembly, (name, _, _) =>
         {
             if (name != "sherpa-onnx-c-api") return 0;
-            var root = NativeRuntimeBundle.Ensure();
+            var root = NativeRuntimeBundle.Ensure("wake");
             var directory = root is null ? Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native") : Path.Combine(root, "wake");
             var onnx = Path.Combine(directory, "onnxruntime.dll");
             if (File.Exists(onnx)) NativeLibrary.Load(onnx);

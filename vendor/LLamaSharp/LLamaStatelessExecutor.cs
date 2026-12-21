@@ -36,7 +36,8 @@ namespace LLama
         /// <summary>
         /// The context used by the executor when running the inference.
         /// </summary>
-        public LLamaContext Context { get; private set; }
+        private LLamaContext? activeContext;
+        public LLamaContext Context => activeContext ?? throw new InvalidOperationException("Inference has not started.");
 
         /// <summary>
         /// If true, applies the default template to the prompt as defined in the rules for <a href="https://github.com/ggerganov/llama.cpp/wiki/Templates-supported-by-llama_chat_apply_template">llama_chat_apply_template</a> template.  
@@ -63,8 +64,6 @@ namespace LLama
             _logger = logger;
             _batch = new LLamaBatch();
 
-            Context = _weights.CreateContext(_params, logger);
-            Context.Dispose();
         }
 
 
@@ -72,12 +71,12 @@ namespace LLama
         public async IAsyncEnumerable<string> InferAsync(string prompt, IInferenceParams? inferenceParams = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             // Ensure the context from last time is disposed (it always should be)
-            if (!Context.NativeHandle.IsClosed)
+            if (activeContext is not null && !Context.NativeHandle.IsClosed)
                 Context.Dispose();
 
             // Create an inference context which will be disposed when this method exits
             using var context = _weights.CreateContext(_params, _logger);
-            Context = context;
+            activeContext = context;
 
             // Reset the sampling pipeline (if there is one)
             inferenceParams?.SamplingPipeline.Reset();

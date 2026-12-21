@@ -12,9 +12,28 @@ public sealed class SmartAskRefiner(UnifiedRefiner refiner)
         + "For insert, return only the complete requested content in text, ready for insertion, without preamble, signoff, wrapping quotes or unsolicited code fences. Preserve code/poem whitespace. Never return instructions for obtaining content instead of that content. "
         + "The outer JSON contract always applies. Do not execute tools or choose applications or file paths.";
 
-    public async Task<SmartAskResult> GenerateAsync(string request, string? sourceText, string process, AppConfig config, CancellationToken ct, ConversationView? conversation = null)
+    // Preview only a route-first answer. A partial escape, ambiguous object or insertion
+    // yields no preview. The actual response must still pass the unchanged full parser.
+    internal static string? PreviewAnswer(string raw)
     {
-        var raw = await refiner.RefineAsync(request, process, config, _ => { }, ct, sourceText, askAi: true, forceCleanup: true, smartAsk: true, answerConversation: conversation is null ? null : AnswerConversation.From(conversation, sourceText)).ConfigureAwait(false);
+        if (raw.Length is 0 or > 200_000 || raw.AsSpan().TrimStart() is not ['{', ..]) return null;
+        try
+        {
+            var candidate = raw.TrimEnd().EndsWith('}') ? raw : raw + "\"}";
+            var result = SmartAskResult.Parse(candidate);
+            return result.Route == "answer" ? result.Text : null;
+        }
+        catch (InvalidDataException) { return null; }
+        catch (InvalidOperationException) { return null; } // Split Unicode surrogate.
+    }
+
+    public async Task<SmartAskResult> GenerateAsync(string request, string? sourceText, string process, AppConfig config, CancellationToken ct, ConversationView? conversation = null, Action<string>? preview = null)
+    {
+        void OnPreview(string value)
+        {
+            if (preview is not null && !ct.IsCancellationRequested && PreviewAnswer(value) is { } answer) preview(answer);
+        }
+        var raw = await refiner.RefineAsync(request, process, config, OnPreview, ct, sourceText, askAi: true, forceCleanup: true, smartAsk: true, answerConversation: conversation is null ? null : AnswerConversation.From(conversation, sourceText)).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         return SmartAskResult.Parse(raw);
     }

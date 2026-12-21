@@ -2,24 +2,41 @@ namespace SharpVoice.App;
 
 internal sealed partial class SharpVoiceApp
 {
-    private int memoryObservedGeneration, memoryReclaimedGeneration;
-    private long memoryIdleSince;
+    private Timer? memoryTimer;
+    private int decodedGeneration, reclaimedGeneration;
+    private long idleAt;
+    private Phase currentPhase = Phase.Starting;
 
-    // Run on the message thread. A silent/canceled capture can finish before its
-    // native model preload or draft has drained, so trim only after full idle.
+    // Every operation returns to Idle on the message thread. There is no idle polling.
+    private Phase phase
+    {
+        get => currentPhase;
+        set
+        {
+            currentPhase = value;
+            if (lifetime.IsCancellationRequested || value != Phase.Idle || generation == 0) return;
+            idleAt = Environment.TickCount64;
+            memoryTimer ??= new Timer(_ => desktop.Post(ReclaimIdleMemory));
+            memoryTimer.Change(IdleDelay, Timeout.Infinite);
+        }
+    }
+
+    // Keep recent dictation pages hot, but still reclaim silent and cancelled preloads.
+    private int IdleDelay => Volatile.Read(ref decodedGeneration) == generation ? 120_000 : 2_000;
+
     private void ReclaimIdleMemory()
     {
-        var now = Environment.TickCount64;
+        if (lifetime.IsCancellationRequested || phase != Phase.Idle || reclaimedGeneration == generation) return;
+        var remaining = IdleDelay - (Environment.TickCount64 - idleAt);
         var idle = UpdateIdle;
         lock (liveGate) idle &= liveTranscription is null && liveStopping.IsCompleted;
-        if (!idle || memoryObservedGeneration != generation)
+        if (!idle || remaining > 0)
         {
-            memoryObservedGeneration = generation;
-            memoryIdleSince = now;
+            memoryTimer!.Change(Math.Max(1000, remaining), Timeout.Infinite);
             return;
         }
-        if (generation == 0 || memoryReclaimedGeneration == generation || now - memoryIdleSince < 2000) return;
+        reclaimedGeneration = generation;
+        if (!config.WakePhrasesEnabled) speech.ReleaseIdle();
         environment.TrimMemory();
-        memoryReclaimedGeneration = generation;
     }
 }

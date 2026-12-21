@@ -42,7 +42,7 @@ internal static class LlamaConverterChecks
     }
     public static void TensorSplits()
     {
-        var root = SharpVoice.Core.NativeRuntimeBundle.Ensure() ?? throw new Exception("No native bundle.");
+        var root = SharpVoice.Core.NativeRuntimeBundle.Ensure("llama") ?? throw new Exception("No native bundle.");
         LLama.Native.NativeLibraryConfig.All.WithLibrary(Path.Combine(root, "llama", "llama.dll"), Path.Combine(root, "llama", "mtmd.dll"))
             .WithCuda(false).WithVulkan(false).WithAutoFallback(false);
         var converter = new TensorSplitsCollectionConverter();

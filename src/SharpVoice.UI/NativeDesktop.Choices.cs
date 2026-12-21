@@ -17,6 +17,8 @@ public sealed partial class NativeDesktop
             ("code", "Code (Technical Writing)"), ("casual", "Casual (Chat Messages)")],
         ["PromptMode"] = [("prose", "Prose (General Writing)"), ("email", "Email (Professional Messages)"),
             ("code", "Code (Technical Writing)"), ("casual", "Casual (Chat Messages)")],
+        ["CleanupLevel"] = [("advanced", "Advanced (Full Instructions)"), ("smart", "Smart (Compact AI)"), ("instant", "Instant (Local Rules Only)")],
+        ["AdaptivePaste"] = [("on", "Adaptive (Count From Stop)"), ("off", "Fixed (Wait Before Inserting)")],
         ["Injection"] = [("typing", "Typing (Compatibility Mode)"), ("clipboard", "Clipboard (Recommended)")],
         ["RecordingGesture"] = [("hold", "Hold to Talk (Default)"), ("toggle", "Toggle (Press to Start / Stop)")],
         ["PersistHistory"] = [("memory", "In Memory (Until Exit)"), ("saved", "Save Locally (Encrypted)")],
