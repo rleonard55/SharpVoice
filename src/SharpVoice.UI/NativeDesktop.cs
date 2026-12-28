@@ -33,6 +33,7 @@ public sealed partial class NativeDesktop : IDisposable
     private SoundCues? sounds;
     private AppConfig config;
     private string status = "Starting…";
+    private bool settingsStatusError;
     private string hudPreview = "";
     private bool paused, active, disposed;
     private string lastText = "";
@@ -62,7 +63,7 @@ public sealed partial class NativeDesktop : IDisposable
         providerIcons = new ProviderIcons();
         BuildSettings();
         SetUpdateView(updateView);
-        Win32.SetWindowTextW(previewControl, lastText);
+        Win32.SetWindowTextW(previewControl, string.IsNullOrWhiteSpace(lastText) ? "Your next completed dictation will appear here." : lastText);
         UpdateHelp("Status", StatusHelp());
         if (lastTiming is not null) SetTurnaround(lastTiming);
         ApplyTheme();
@@ -144,7 +145,8 @@ public sealed partial class NativeDesktop : IDisposable
     public void SetStatus(string text, bool showHud = false, bool isError = false, bool warningSound = false)
     {
         status = text;
-        if (toolsKind == "overview") Win32.SetWindowTextW(toolsNotice, text);
+        settingsStatusError = isError;
+        if (toolsKind == "overview") { Win32.SetWindowTextW(toolsNotice, text); Win32.InvalidateRect(toolsNotice, 0, 1); }
         if (setupWindow != 0 && !setupInSettings) Win32.SetWindowTextW(setupNotice, text);
         if (isError)
         {
@@ -154,7 +156,7 @@ public sealed partial class NativeDesktop : IDisposable
         }
         else feedback.ClearError();
         ApplyMicrophoneIcon();
-        if (statusControl != 0) Win32.SetWindowTextW(statusControl, SettingsStatus(text, isError));
+        if (statusControl != 0) { Win32.SetWindowTextW(statusControl, SettingsStatus(text, isError)); Win32.InvalidateRect(statusControl, 0, 1); }
         UpdateHelp("Status", StatusHelp());
         RefreshAuthentication();
         UpdateTrayTip();
@@ -205,9 +207,10 @@ public sealed partial class NativeDesktop : IDisposable
         if (retain)
         {
             lastText = text;
-            if (toolFields.TryGetValue("OverviewText", out var field)) Win32.SetWindowTextW(field, text);
+            if (toolFields.TryGetValue("OverviewText", out var field)) Win32.SetWindowTextW(field, string.IsNullOrWhiteSpace(text) ? "Your next completed dictation will appear here." : text);
         }
         if (SettingsBuilt) Win32.EnableWindow(Win32.GetDlgItem(settingsWindow, 104), lastText.Length > 0 ? 1 : 0);
+        if (toolsKind == "overview" && toolsWindow != 0) Win32.EnableWindow(Win32.GetDlgItem(toolsWindow, 4921), lastText.Length > 0 ? 1 : 0);
         Win32.InvalidateRect(hudWindow, 0, 0);
     }
 
@@ -392,6 +395,7 @@ public sealed partial class NativeDesktop : IDisposable
             if (self.HandleSetupMessage(hwnd, message, wParam)) return 0;
             if (self.HandleConnectedMessage(hwnd, message, wParam)) return 0;
             if (self.HandleAnswerMessage(hwnd, message, wParam)) return 0;
+            if (self.HandleViewportMessage(hwnd, message, wParam, lParam)) return 0;
             if (self.HandlePresentationMessage(hwnd, message, wParam, lParam, out var presentationResult)) return presentationResult;
             if (message is 0x133 or 0x134 or 0x138)
             {
@@ -404,7 +408,7 @@ public sealed partial class NativeDesktop : IDisposable
                 Win32.SetBkColor((nint)wParam, field ? hot ? self.theme.Selection : self.theme.Field : inPage ? self.theme.Surface : self.theme.Background);
                 return field ? hot ? self.selectionBrush : self.inputBackground : inPage ? self.surfaceBrush : self.background;
             }
-            if (hwnd == self.settingsShell && self.HandleShellMessage(message, wParam)) return 0;
+            if (hwnd == self.settingsShell && self.HandleShellMessage(message, wParam, lParam)) return 0;
             if (self.HandleToolsMessage(hwnd, message, wParam, lParam)) return 0;
             if (hwnd == self.settingsWindow)
             {

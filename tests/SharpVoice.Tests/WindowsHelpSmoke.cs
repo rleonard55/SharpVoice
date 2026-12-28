@@ -5,7 +5,7 @@ using SharpVoice.UI;
 
 internal static partial class WindowsHelpSmoke
 {
-    public static void Run(string? output = null, bool connectedOnly = false, bool geminiOnly = false, bool turnaroundOnly = false, bool diagnosticsOnly = false, bool updatesOnly = false, bool designOnly = false)
+    public static void Run(string? output = null, bool connectedOnly = false, bool geminiOnly = false, bool turnaroundOnly = false, bool diagnosticsOnly = false, bool updatesOnly = false, bool designOnly = false, bool layoutOnly = false)
     {
         var isolated = CreateDesktopW("SharpVoiceHelpCheck" + Guid.NewGuid().ToString("N"), 0, 0, 0, 0x10000000, 0);
         if (isolated == 0) throw new Exception("Cannot create isolated help-check desktop.");
@@ -19,6 +19,7 @@ internal static partial class WindowsHelpSmoke
                 var diagnosticActions = new DiagnosticActionsFixture();
                 using var desktop = new NativeDesktop(new AppConfig { Backend = "chatgpt_oauth" }, () => palette, copyDiagnostics: diagnosticActions.Copy, openDiagnosticsUrl: diagnosticActions.Open);
                 desktop.Initialize(showSettings: false, integrateShell: false);
+                if (layoutOnly) { CheckSettingsLayout(desktop, output); return; }
                 if (designOnly)
                 {
                     CheckDesign(desktop);
@@ -30,7 +31,7 @@ internal static partial class WindowsHelpSmoke
             catch (Exception ex) { failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex); }
         });
         thread.Start(); thread.Join(); CloseDesktop(isolated); failure?.Throw();
-        Console.WriteLine(updatesOnly ? "PASS native one-click update controls on an isolated desktop." : "PASS native on-demand Settings help, hover/click/keyboard, dismissal, dynamic content and OS themes on an isolated desktop.");
+        Console.WriteLine(updatesOnly ? "PASS native one-click update controls on an isolated desktop." : "PASS native on-demand Settings help, click-only help/keyboard, dismissal, dynamic content and OS themes on an isolated desktop.");
     }
 
     private static unsafe void CheckHelp(NativeDesktop desktop, Action<ThemeColors> changeTheme, string? output, DiagnosticActionsFixture diagnosticActions)
@@ -79,9 +80,7 @@ internal static partial class WindowsHelpSmoke
                 Check(Text(Item(id)).StartsWith("Help: "), "Help needs a descriptive accessible name.");
                 Win32.SendMessageW(Item(id), 0x200, 0, 0);
                 Win32.SendMessageW(Item(id), 0x113, desktop.PendingHelpTimerId, 0);
-                Check(Win32.IsWindowVisible(desktop.HelpWindow) != 0 && desktop.OpenHelpId == 0, "Hover failed to show temporary help.");
-                var hoverText = Text(desktop.HelpBody);
-                Check(hoverText.Length > 40, "Missing setting-specific help.");
+                Check(Win32.IsWindowVisible(desktop.HelpWindow) == 0 && desktop.OpenHelpId == 0 && desktop.PendingHelpTimerId == 0, "Hover opened obstructive help.");
                 Win32.SendMessageW(Item(id), 0x2A3, 0, 0);
                 Check(Win32.IsWindowVisible(desktop.HelpWindow) == 0, "Pointer leave did not hide hover help.");
                 var focus = GetFocus();
@@ -89,7 +88,7 @@ internal static partial class WindowsHelpSmoke
                 Pump();
                 Check(desktop.OpenHelpId == id && Win32.IsWindowVisible(desktop.HelpWindow) != 0, $"Click {id} did not open help (open={desktop.OpenHelpId}, visible={Win32.IsWindowVisible(desktop.HelpWindow)}, text={HelpText(id, true)}).");
                 Check(GetFocus() == focus, "Help changed focus.");
-                Check(Text(desktop.HelpBody) == hoverText, "Click and hover explain different settings.");
+                Check(Text(desktop.HelpBody).Length > 40, "Missing setting-specific help.");
                 Click(id); Check(desktop.OpenHelpId == 0, "Click again did not close help.");
             }
         }
@@ -100,7 +99,7 @@ internal static partial class WindowsHelpSmoke
         Win32.SendMessageW(Item(3021), 0x113, staleTimer, 0);
         Check(Win32.IsWindowVisible(desktop.HelpWindow) == 0, "A stale hover timer reopened help after deactivation.");
         Win32.SendMessageW(Item(3021), 0x200, 0, 0);
-        Check(desktop.PendingHelpTimerId != 0 && desktop.PendingHelpTimerId != staleTimer, "Hover did not rearm after dismissal.");
+        Check(desktop.PendingHelpTimerId == 0 && staleTimer == 0, "Hover rearmed an obstructive popup.");
         Win32.SendMessageW(Item(3021), 0x113, staleTimer, 0);
         Check(Win32.IsWindowVisible(desktop.HelpWindow) == 0, "Old timer triggered a new hover generation.");
         Check(Input(Item(3021), 0x100, 13) && desktop.OpenHelpId == 3021, "Enter did not open help.");

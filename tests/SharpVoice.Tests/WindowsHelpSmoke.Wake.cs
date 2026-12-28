@@ -7,6 +7,7 @@ internal static partial class WindowsHelpSmoke
     private static unsafe void CheckWake(NativeDesktop desktop, Action<ThemeColors> changeTheme, string? output)
     {
         static void Check(bool value, string why) { if (!value) throw new Exception(why); }
+        Win32.SendMessageW(desktop.SettingsShell, 0x111, 4914, 0); // enter the visible Advanced page before opening Wake
         var window = desktop.SettingsHandle; var savedCallback = desktop.ConfigChanged; AppConfig? saved = null;
         desktop.ConfigChanged = c => saved = c;
         var tabs = Win32.GetDlgItem(window, 1014); Win32.SendMessageW(tabs, 0x130C, 0, 0);

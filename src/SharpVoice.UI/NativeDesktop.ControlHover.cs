@@ -72,6 +72,7 @@ public sealed partial class NativeDesktop
         if ((message == 0x2A3 && self.hoveredControlSource == hwnd) ||
             (message is 0xA or 0x18 && wParam == 0 && self.hoverOwners.GetValueOrDefault(hwnd) == self.hoveredControl)) self.ClearControlHover();
         var result = Win32.DefSubclassProc(hwnd, message, wParam, lParam);
+        if (message == 7) self.EnsureSettingsVisible(self.hoverOwners.GetValueOrDefault(hwnd, hwnd));
         if (message is 7 or 8) self.InvalidateControlFeedback(self.hoverOwners.GetValueOrDefault(hwnd));
         if (message == 0x318) self.PaintControlFrame(hwnd, (nint)wParam);
         if (message == 0xF && self.hoverFrames.Contains(hwnd))

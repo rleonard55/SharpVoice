@@ -9,13 +9,12 @@ public sealed partial class NativeDesktop
 {
     private sealed record HelpEntry(string Key, string Title, nint Button, string Content);
     private readonly Dictionary<int, HelpEntry> helpEntries = [];
-    private nint helpWindow, helpTitle, helpBody, retentionNotice;
-    private int openHelpId, shownHelpId, hoveredHelpId;
-    private nuint hoverTimerId, nextHelpTimerId = 0x7000;
+    private nint helpWindow, helpTitle, helpBody, retentionNotice, shownHelpAnchor;
+    private int openHelpId, shownHelpId;
     internal nint HelpWindow => helpWindow;
     internal nint HelpBody => helpBody;
     internal int OpenHelpId => openHelpId;
-    internal nuint PendingHelpTimerId => hoverTimerId;
+    internal nuint PendingHelpTimerId => 0; // no hover timers
 
     private string StatusHelp() => status + (dictationProfile.Length == 0 ? "" : "\nApp Profile: " + dictationProfile) + "\n\n" + (config.RecordingGesture == "toggle" ? "Press " : "Hold ") + HotkeyDefinition.DisplayName(config.Hotkey) +
         " to dictate. " + (config.RecordingGesture == "toggle" ? "Press " : "Hold ") + HotkeyDefinition.DisplayName(config.AskHotkey) +
@@ -59,9 +58,9 @@ public sealed partial class NativeDesktop
         if (helpWindow == 0)
         {
             // Owned, nonactivating native window: no focus changes or credential/mic work.
-            helpWindow = Create(0x08000088, "SharpVoice.Native", "Settings Help", 0x80000000, 0, 0, 0, 0, settingsWindow, 0);
+            helpWindow = Create(0x08000080, "SharpVoice.Native", "Settings Help", 0x80000000, 0, 0, 0, 0, settingsShell, 0);
             helpTitle = Create(0, "STATIC", "", 0x50000080, 18, 14, 380, 25, helpWindow, 1);
-            helpBody = Create(0, "STATIC", "", 0x50000080, 18, 47, 380, 200, helpWindow, 2);
+            helpBody = Create(0, "EDIT", "", 0x50200844, 18, 47, 380, 180, helpWindow, 2); // read-only multiline, vertical scroll
             Win32.SendMessageW(helpTitle, 0x30, (nuint)font, 0);
             Win32.SendMessageW(helpBody, 0x30, (nuint)font, 0);
         }
@@ -70,17 +69,19 @@ public sealed partial class NativeDesktop
         helpEntries.Add(id, new(key, title, button, HelpText(key)));
         if (Win32.SetWindowSubclass(button, &HelpProcedure, 1, (nuint)id) == 0) throw new InvalidOperationException("Could not initialize Settings help button.");
     }
-    private void ToggleHelp(int id)
+    private void ToggleHelp(int id, nint anchor = 0)
     {
-        if (!helpEntries.TryGetValue(id, out var entry) || Win32.IsWindowVisible(entry.Button) == 0) return;
+        if (!helpEntries.TryGetValue(id, out var entry)) return;
+        if (anchor == 0) anchor = entry.Button;
+        if (Win32.IsWindowVisible(anchor) == 0) return;
         if (openHelpId == id) HideHelp();
-        else ShowHelp(id, pinned: true);
+        else ShowHelp(id, pinned: true, anchor);
     }
-    private unsafe void ShowHelp(int id, bool pinned)
+    private unsafe void ShowHelp(int id, bool pinned, nint button)
     {
-        if (!helpEntries.TryGetValue(id, out var entry) || Win32.IsWindowVisible(entry.Button) == 0 || (!pinned && openHelpId != 0)) return;
-        HideHelp(resetHover: false);
-        Win32.GetWindowRect(entry.Button, out var anchor);
+        if (!helpEntries.TryGetValue(id, out var entry) || Win32.IsWindowVisible(button) == 0 || (!pinned && openHelpId != 0)) return;
+        HideHelp();
+        Win32.GetWindowRect(button, out var anchor);
         var monitor = new HelpMonitorInfo { Size = (uint)sizeof(HelpMonitorInfo) };
         var handle = MonitorFromWindow(entry.Button, 2);
         if (GetMonitorInfoW(handle, &monitor) == 0) Win32.SystemParametersInfoW(0x30, 0, out monitor.Work, 0);
@@ -92,32 +93,31 @@ public sealed partial class NativeDesktop
         var previous = Win32.SelectObject(dc, font);
         try { Win32.DrawTextW(dc, entry.Content, -1, ref textRect, 0xC10); } // word wrap, calculate, literal ampersands
         finally { Win32.SelectObject(dc, previous); ReleaseDC(helpWindow, dc); }
-        var height = textRect.Bottom + 65;
-        var x = Math.Clamp(anchor.Right - width, work.Left + 8, Math.Max(work.Left + 8, work.Right - width - 8));
-        var y = anchor.Bottom + 8;
-        if (y + height > work.Bottom - 8) y = Math.Max(work.Top + 8, anchor.Top - height - 8);
+        var height = Math.Min(textRect.Bottom + 65, Math.Min(235, Math.Max(100, work.Bottom - work.Top - 16)));
+        Win32.GetWindowRect(settingsShell, out var shell);
+        // Explicit help never blocks another control on hover. Prefer alongside
+        // the settings shell; on a small display, use a compact scrollable card.
+        var x = shell.Right + width + 16 <= work.Right ? shell.Right + 8 : shell.Left - width - 8 >= work.Left ? shell.Left - width - 8 : anchor.Right - width;
+        x = Math.Clamp(x, work.Left + 8, Math.Max(work.Left + 8, work.Right - width - 8));
+        var y = Math.Clamp(anchor.Bottom + 8, work.Top + 8, Math.Max(work.Top + 8, work.Bottom - height - 8));
         Win32.SetWindowTextW(helpWindow, "Help: " + entry.Title);
         Win32.SetWindowTextW(helpTitle, entry.Title);
         Win32.SetWindowTextW(helpBody, entry.Content);
         SetWindowPos(helpTitle, 0, 18, 14, width - 36, 25, 0x14);
-        SetWindowPos(helpBody, 0, 18, 47, width - 36, textRect.Bottom, 0x14);
+        SetWindowPos(helpBody, 0, 18, 47, width - 36, height - 54, 0x14);
+        Win32.SendMessageW(helpBody, 0xB1, 0, 0);
+        Win32.SendMessageW(helpBody, 0xB7, 0, 0);
         var region = CreateRoundRectRgn(0, 0, width + 1, height + 1, 14, 14);
         if (region != 0 && SetWindowRgn(helpWindow, region, 0) == 0) Win32.DeleteObject(region);
         shownHelpId = id;
+        shownHelpAnchor = button;
         openHelpId = pinned ? id : 0;
-        SetWindowPos(helpWindow, -1, x, y, width, height, 0x50); // TOPMOST, SHOWWINDOW, NOACTIVATE
+        SetWindowPos(helpWindow, 0, x, y, width, height, 0x54); // owned, show without activation or global topmost
         Win32.InvalidateRect(helpWindow, 0, 1);
     }
-    private void CancelHelpTimer()
+    private void HideHelp()
     {
-        var previous = hoverTimerId; hoverTimerId = 0;
-        if (previous != 0 && helpEntries.TryGetValue(hoveredHelpId, out var entry)) Win32.KillTimer(entry.Button, previous);
-    }
-    private void HideHelp(bool resetHover = true)
-    {
-        CancelHelpTimer();
-        if (resetHover) hoveredHelpId = 0;
-        openHelpId = shownHelpId = 0;
+        openHelpId = shownHelpId = 0; shownHelpAnchor = 0;
         if (helpWindow != 0) Win32.ShowWindow(helpWindow, 0);
     }
     private void UpdateHelp(string key, string text)
@@ -143,7 +143,7 @@ public sealed partial class NativeDesktop
         result = 0;
         if (hwnd != helpWindow || helpWindow == 0) return false;
         if (message == 0x21) { result = 3; return true; } // MA_NOACTIVATE
-        if (message == 0x138)
+        if (message is 0x138 or 0x133 or 0x134)
         {
             Win32.SetTextColor((nint)wParam, lParam == helpTitle ? theme.Accent : theme.Text);
             Win32.SetBkColor((nint)wParam, theme.Surface);
@@ -169,7 +169,9 @@ public sealed partial class NativeDesktop
             return true;
         }
         if (message.Message == 0x100 && message.WParam == 0x1B && shownHelpId != 0) { HideHelp(); return true; }
-        if ((message.Message == 0x100 && message.WParam == 9) || (message.Message is 0x201 or 0x204 && helpButton.Value is null && target != helpWindow && target != helpTitle && target != helpBody)) HideHelp();
+        if (message.Message == 0x100 && shownHelpId != 0 && target == shownHelpAnchor && message.WParam is 0x21 or 0x22)
+        { Win32.SendMessageW(helpBody, 0xB5, message.WParam == 0x21 ? 2u : 3u, 0); return true; }
+        if ((message.Message == 0x100 && message.WParam == 9) || (message.Message is 0x201 or 0x204 && helpButton.Value is null && target != shownHelpAnchor && target != helpWindow && target != helpTitle && target != helpBody)) HideHelp();
         return false;
     }
     private void DisposeHelp()
@@ -195,25 +197,8 @@ public sealed partial class NativeDesktop
             if (self.HandleHelpInput(in input)) return 0;
             if (message == 0x87 && wParam is 0xD or 0x20) return Win32.DefSubclassProc(hwnd, message, wParam, lParam) | 4;
             if (message == 8) self.HideHelp();
-            if (message == 0x200 && self.hoveredHelpId != (int)data)
-            {
-                self.CancelHelpTimer();
-                self.hoveredHelpId = (int)data;
-                var tracking = new HelpMouseTracking { Size = (uint)sizeof(HelpMouseTracking), Flags = 2, Window = hwnd };
-                if (TrackMouseEvent(&tracking) == 0) self.hoveredHelpId = 0;
-                else if (self.openHelpId == 0) self.hoverTimerId = Win32.SetTimer(hwnd, ++self.nextHelpTimerId, 600, 0);
-            }
-            if (message == 0x113 && self.hoverTimerId != 0 && wParam == self.hoverTimerId)
-            {
-                self.CancelHelpTimer();
-                if (self.hoveredHelpId == (int)data) self.ShowHelp((int)data, pinned: false);
-                return 0;
-            }
-            if (message == 0x2A3 && self.hoveredHelpId == (int)data)
-            {
-                self.CancelHelpTimer(); self.hoveredHelpId = 0;
-                if (self.openHelpId == 0) self.HideHelp();
-            }
+            // Help is deliberately click/keyboard-only; pointer hover must not obscure settings.
+
         }
         if (message == 0x82) Win32.RemoveWindowSubclass(hwnd, &HelpProcedure, id);
         return Win32.DefSubclassProc(hwnd, message, wParam, lParam);

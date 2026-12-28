@@ -91,7 +91,7 @@ public sealed partial class NativeDesktop
         toolsWindow = CreateSettingsPanel(title);
         var heading = ToolControl("STATIC", title, 0, 24, 20, 790, 32);
         Win32.SendMessageW(heading, 0x30, (nuint)headingFont, 1);
-        toolsNotice = ToolControl("STATIC", "", 0, 24, 58, 790, 42, 4100);
+        toolsNotice = ToolControl("STATIC", "", kind == "overview" ? 0xDu : 0u, 24, 58, 790, kind == "overview" ? 48 : 42, 4100);
         toolsList = ToolControl("LISTBOX", "", 0x00A10101, 24, 104, 240, 476, 4101); // Notify, border, scroll, tabstop.
     }
     private void FinishToolsWindow()
@@ -240,6 +240,8 @@ public sealed partial class NativeDesktop
             {
                 case 2: case 4205: CloseTools(); break;
                 case 4920: SaveDictationPreset(); break;
+                case 4921: if (toolsKind == "overview" && lastText.Length > 0) CopyLast(); break;
+                case 4922: if (toolsKind == "overview") { EnsureSettings(); ToggleHelp(3900, Win32.GetDlgItem(toolsWindow, 4922)); } break;
                 case 4201: ClearRuleFields(); break;
                 case 4202: RemoveRule(); break;
                 case 4203: UpdateRule(); break;
@@ -264,7 +266,7 @@ public sealed partial class NativeDesktop
                 case 4481: if (toolsKind == "wake") SaveWakePhrases(); break;
                 case 4482: if (toolsKind == "wake") WakePreparationRetryRequested?.Invoke(); break;
                 case 4483: if (toolsKind == "wake") WakePreparationCancelRequested?.Invoke(); break;
-                case 4484: if (toolsKind == "wake") ToggleHelp(2121); break;
+                case 4484: if (toolsKind == "wake") ToggleHelp(2121, Win32.GetDlgItem(toolsWindow, 4484)); break;
                 default: if (toolsKind == "history") HandleHistoryCommand(id); else if (toolsKind == "diagnostics") HandleDiagnosticCommand(id); break;
             }
         }

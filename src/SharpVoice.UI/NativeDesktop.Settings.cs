@@ -59,15 +59,15 @@ public sealed partial class NativeDesktop
         modelBackend = config.Backend;
         var controls = new Win32.CommonControls { Size = (uint)sizeof(Win32.CommonControls), Classes = 0x2C };
         if (Win32.InitCommonControlsEx(in controls) == 0) throw new InvalidOperationException("Could not initialize Windows settings controls.");
-        settingsTitle = Control("STATIC", "SharpVoice", 0xD, 96, 22, 580 + AdvancedExtra, 36);
+        settingsTitle = Control("STATIC", "Advanced settings", 0xD, 96, 22, 580 + AdvancedExtra, 36);
         Win32.SendMessageW(settingsTitle, 0x30, (nuint)headingFont, 1);
-        settingsTagline = Control("STATIC", "Your voice. Your words. Wherever you work.", 0xD, 96, 60, 580 + AdvancedExtra, 24);
-        statusControl = Control("STATIC", SettingsStatus(status, false), 0, 32, 99, 605 + AdvancedExtra, 38, 1024);
+        settingsTagline = Control("STATIC", "Audio, models, instructions and shortcuts", 0xD, 96, 60, 580 + AdvancedExtra, 24);
+        statusControl = Control("STATIC", SettingsStatus(status, false), 0xD, 32, 94, 605 + AdvancedExtra, 50, 1024);
         AddHelp("Status", "Status and Shortcuts", 1900, 99);
         tabControl = Control("SysTabControl32", "", 0x2900 | 0x10000, 24, 145, 680 + AdvancedExtra, 36, 1014);
         // Size each tab to its label, reserving room for its icon without scrolling.
-        Win32.SendMessageW(tabControl, 0x132B, 0, (4 << 16) | 20);
-        Win32.SendMessageW(tabControl, 0x1329, 0, 32 << 16);
+        Win32.SendMessageW(tabControl, 0x132B, 0, (5 << 16) | 25);
+        Win32.SendMessageW(tabControl, 0x1329, 0, 34 << 16);
         if (Win32.SetWindowSubclass(tabControl, &TabProcedure, 1, 0) == 0) throw new InvalidOperationException("Could not style Settings navigation.");
         for (var i = 0; i < TabNames.Length; i++)
             fixed (char* text = TabNames[i].Replace("&", "&&", StringComparison.Ordinal))
@@ -152,7 +152,7 @@ public sealed partial class NativeDesktop
         Button("Reset Pill Position", 125, 430, 282, 366);
 
         buildingPage = -1;
-        lastResultLabel = Control("STATIC", "LAST RESULT", 0, 32, 550, 605 + AdvancedExtra, 22);
+        lastResultLabel = Control("STATIC", "Last result", 0, 32, 550, 605 + AdvancedExtra, 22);
         AddHelp("Turnaround", "Last Dictation Timing", 104, 550);
         previewControl = Control("EDIT", "", 0x00A11844, 32, 578, 664 + AdvancedExtra, 92, 1043);
         Button("Apply Settings", 101, 32, 694, 176);
@@ -240,7 +240,7 @@ public sealed partial class NativeDesktop
         ClearControlHover();
         for (var i = 0; i < pages.Length; i++) foreach (var hwnd in pages[i]) Win32.ShowWindow(hwnd, i == page ? 5 : 0);
         SetWindowPos(lastResultLabel, 0, 32, page == 0 ? 478 : 550, 605 + AdvancedExtra, 22, 0x14);
-        SetWindowPos(previewControl, 0, 32, page == 0 ? 506 : 578, 664 + AdvancedExtra, page == 0 ? 164 : 92, 0x14);
+        SetWindowPos(previewControl, 0, 32, page == 0 ? 506 : 578, 664 + AdvancedExtra, page == 0 ? 100 : 92, 0x14);
         if (helpEntries.TryGetValue(2104, out var timing)) SetWindowPos(timing.Button, 0, 647 + AdvancedExtra, page == 0 ? 478 : 550, 26, 26, 0x14);
         RefreshInputMonitoring();
         if (page != 1) CancelConnectionTest();

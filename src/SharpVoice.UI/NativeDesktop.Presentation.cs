@@ -100,7 +100,8 @@ public sealed partial class NativeDesktop
         101 => "\uE73E", // Apply
         102 => "\uE77B", // Sign in, matching the tray's account style
         103 => "\uE77B", // Account actions
-        104 => "\uE8C8", // Copy, matching the tray
+        104 or 4921 => "\uE8C8", // Copy, matching the tray
+        4922 => "\uE946",
         105 or 109 => "\uE72C", // Refresh microphones/models
         107 or 110 => "\uE765", // Record keyboard shortcut
         113 => localDownloadCancellation is null ? "\uE896" : "\uE711", // Download / cancel
@@ -213,10 +214,11 @@ public sealed partial class NativeDesktop
             if (hwnd == messageWindow || hwnd == settingsWindow || hwnd == setupWindow) ApplyTheme();
             return false;
         }
-        if (message == 0x14 && (hwnd == settingsShell || hwnd == settingsWindow || hwnd == hudWindow || hwnd == toolsWindow || hwnd == answerWindow || hwnd == connectedWindow || hwnd == setupWindow))
+        if (message == 0x14 && (hwnd == settingsShell || hwnd == settingsViewport || hwnd == settingsWindow || hwnd == hudWindow || hwnd == toolsWindow || hwnd == answerWindow || hwnd == connectedWindow || hwnd == setupWindow))
         {
             Win32.GetClientRect(hwnd, out var rect);
             Win32.FillRect((nint)wParam, in rect, background);
+            if (hwnd == settingsShell) PaintSettingsRail((nint)wParam, rect);
             if (hwnd == settingsWindow)
             {
                 PaintSettingsHeader((nint)wParam);
@@ -260,7 +262,7 @@ public sealed partial class NativeDesktop
         if (message != 0x2B || lParam == 0) return false; // WM_DRAWITEM
         var draw = (Win32.DrawItem*)lParam;
         var box = draw->Rect;
-        if (draw->Type == 5 && (DrawHeaderControl(draw) || DrawSetupStep(draw))) { result = 1; return true; }
+        if (draw->Type == 5 && (DrawStatusBanner(draw) || DrawHeaderControl(draw) || DrawSetupStep(draw))) { result = 1; return true; }
         if (draw->Type == 3)
         {
             var selected = (draw->State & 1) != 0;
@@ -297,18 +299,18 @@ public sealed partial class NativeDesktop
         }
         if (draw->Type == 4)
         {
+            if (draw->Id is >= 4910 and <= 4914) { PaintSection(draw); result = 1; return true; }
             Win32.FillRect(draw->Dc, in box, (pages.Any(page => page.Contains(draw->Window)) || setupPageControls.Contains(draw->Window) || (toolsKind == "updates" && updateCardControls.Contains(draw->Window))) ? surfaceBrush : background);
             var hot = ControlIsHovered(draw->Window) && (draw->State & 4) == 0;
             if (helpEntries.ContainsKey((int)draw->Id))
             {
                 if ((draw->State & 1) != 0 || hot) Rounded(draw->Dc, box, selectionBrush, 28);
                 DrawMenuGlyph(draw->Dc, "\uE946", box, theme.Muted);
-                if ((draw->State & 0x10) != 0) Win32.DrawFocusRect(draw->Dc, in box);
+                if ((draw->State & 0x10) != 0) DrawKeyboardFocus(draw->Dc, box);
                 result = 1; return true;
             }
             var enabled = (draw->State & 4) == 0;
             var primary = draw->Id is 101 or 4803 or 4702 or 4509 or 4512 or 4920;
-            primary |= draw->Id == ActiveSectionId;
             var pressed = (draw->State & 1) != 0;
             Rounded(draw->Dc, box, !enabled ? borderBrush : primary ? hot ? accentHover : accent : hot ? accent : borderBrush, 12);
             if (!primary || !enabled) { box.Left++; box.Right--; box.Top++; box.Bottom--; Rounded(draw->Dc, box, pressed || hot ? selectionBrush : inputBackground, 8); }
@@ -316,7 +318,7 @@ public sealed partial class NativeDesktop
             if ((draw->State & 0x10) != 0)
             {
                 box.Left += 4; box.Top += 4; box.Right -= 4; box.Bottom -= 4;
-                Win32.DrawFocusRect(draw->Dc, in box);
+                DrawKeyboardFocus(draw->Dc, box);
             }
             result = 1; return true;
         }
@@ -335,7 +337,7 @@ public sealed partial class NativeDesktop
             rect.Left += 2; rect.Right -= 2; rect.Top += 1; rect.Bottom -= 1;
             if (i == selected || i == hoveredTab) Rounded(dc, rect, selectionBrush, 8);
             DrawIconLabel(dc, TabNames[i], SettingsTabIcons[i], rect, i == selected || i == hoveredTab ? theme.Text : theme.Muted, theme.TabAccent(i));
-            if (i == selected) { var underline = rect; underline.Top = underline.Bottom - 3; Win32.FillRect(dc, in underline, accent); }
+            if (i == selected) { var underline = rect; underline.Top = underline.Bottom - 3; Win32.FillRect(dc, in underline, accent); if (HoverGetFocus() == tabControl) DrawKeyboardFocus(dc, rect); }
         }
     }
 
@@ -398,6 +400,7 @@ public sealed partial class NativeDesktop
         var self = current;
         if (self is null) return Win32.DefSubclassProc(hwnd, message, wParam, lParam);
         if (message == 0x14) return 1;
+        if (message == 7) self.EnsureSettingsVisible(hwnd);
         if (message == 0x200)
         {
             var x = (short)((long)lParam & 0xFFFF); var y = (short)(((long)lParam >> 16) & 0xFFFF);
