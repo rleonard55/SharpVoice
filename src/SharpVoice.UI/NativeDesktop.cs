@@ -240,6 +240,7 @@ public sealed partial class NativeDesktop : IDisposable
 
     private void ShowSettings()
     {
+        if (toolsWindow != 0) scrollX = scrollY = 0;
         ClearToolsPage();
         EnsureSettings();
         ApplyTheme();

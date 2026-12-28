@@ -88,6 +88,7 @@ public sealed partial class NativeDesktop
         Win32.KillTimer(settingsWindow, 3);
         Win32.ShowWindow(settingsWindow, 0);
         toolsKind = kind;
+        scrollX = scrollY = 0; // each new native settings page opens at its heading
         toolsWindow = CreateSettingsPanel(title);
         var heading = ToolControl("STATIC", title, 0, 24, 20, 790, 32);
         Win32.SendMessageW(heading, 0x30, (nuint)headingFont, 1);

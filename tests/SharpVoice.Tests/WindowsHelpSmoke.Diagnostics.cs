@@ -22,15 +22,43 @@ internal static partial class WindowsHelpSmoke
         Win32.SendMessageW(window, 0x4E, 1014, (nint)(&notice));
         var button = Win32.GetDlgItem(window, 124);
         if (button == 0 || Win32.IsWindowVisible(button) == 0) throw new Exception("AI & Models has no visible Diagnostics action.");
+        // PrintWindow on the content child preserves its full bitmap, but the
+        // underlying parent background is clipped to the actual scroll viewport.
+        // On smaller/high-DPI logical work areas, first expose the control and
+        // the exact neighboring paint sample. Keep the same pixel assertion.
+        var viewport = desktop.SettingsViewport;
+        Win32.SendMessageW(viewport, 0x114, 6, 0); // SB_LEFT
+        Win32.SendMessageW(viewport, 0x115, 6, 0); // SB_TOP
+        void ExposeDiagnosticSample()
+        {
+            for (int attempt = 0; attempt < 32; attempt++)
+            {
+                Win32.GetWindowRect(viewport, out var visible);
+                Win32.GetClientRect(viewport, out var client);
+                Win32.GetWindowRect(button, out var action);
+                // Viewport has no border; client bounds exclude its native scrollbars.
+                var right = visible.Left + client.Right;
+                var bottom = visible.Top + client.Bottom;
+                var horizontal = action.Left < visible.Left ? 0 : action.Right + 8 >= right ? 1 : -1;
+                var vertical = action.Top < visible.Top ? 0 : action.Bottom + 4 >= bottom ? 1 : -1;
+                if (horizontal < 0 && vertical < 0) return;
+                if (horizontal >= 0) Win32.SendMessageW(viewport, 0x114, (nuint)horizontal, 0);
+                if (vertical >= 0) Win32.SendMessageW(viewport, 0x115, (nuint)vertical, 0);
+            }
+            throw new Exception("Unable to expose Diagnostics and its adjacent paint sample inside the scroll viewport.");
+        }
+        ExposeDiagnosticSample();
         foreach (var palette in new[] { ThemeColors.Light, ThemeColors.DarkTheme })
         {
             changeTheme(palette); Win32.SendMessageW(window, 0x1A, 0, 0); Pump();
+            ExposeDiagnosticSample();
             Win32.GetWindowRect(window, out var settingsBounds);
             Win32.GetWindowRect(button, out var buttonBounds);
             var sampleX = buttonBounds.Right - settingsBounds.Left + 8;
             var sampleY = buttonBounds.Bottom - settingsBounds.Top + 4;
-            if (RenderHelp(window, output is null ? null : output + (palette.Dark ? "-diagnostics-panel-dark.bmp" : "-diagnostics-panel-light.bmp"), sampleY, sampleX) != palette.Surface)
+            if (RenderClientBackground(window, sampleX, sampleY) != palette.Surface)
                 throw new Exception("Diagnostics extends beyond the colored settings panel.");
+            if (output is not null) RenderHelp(window, output + (palette.Dark ? "-diagnostics-panel-dark.bmp" : "-diagnostics-panel-light.bmp"), sampleY, sampleX);
         }
         ProviderDiagnostics.Shared.Clear();
         ProviderDiagnostics.Shared.Record(new(ProviderOperationKind.ChatGptInference, ProviderFailureKind.Tls, null, null, 125));

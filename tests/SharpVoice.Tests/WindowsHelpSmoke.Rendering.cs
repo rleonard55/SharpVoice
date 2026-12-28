@@ -31,6 +31,23 @@ internal static partial class WindowsHelpSmoke
         }
         finally { Win32.SelectObject(dc, previous); Win32.DeleteObject(bitmap); DeleteDC(dc); ReleaseDC(0, screen); }
     }
+    // Render the same native background-paint handler into a complete client DC.
+    // PrintWindow is still used for screenshots, but its backing surface can be
+    // clipped or stale on a smaller logical display inside an isolated desktop.
+    private static uint RenderClientBackground(nint window, int x, int y)
+    {
+        Win32.GetClientRect(window, out var area);
+        if (x < 0 || y < 0 || x >= area.Right || y >= area.Bottom) throw new Exception("Background sample is outside its client surface.");
+        var screen = GetDC(0); var dc = CreateCompatibleDC(screen);
+        var bitmap = CreateCompatibleBitmap(screen, area.Right, area.Bottom);
+        var previous = Win32.SelectObject(dc, bitmap);
+        try
+        {
+            if (Win32.SendMessageW(window, 0x14, (nuint)dc, 0) != 1) throw new Exception("Native background handler did not paint.");
+            return GetPixel(dc, x, y);
+        }
+        finally { Win32.SelectObject(dc, previous); Win32.DeleteObject(bitmap); DeleteDC(dc); ReleaseDC(0, screen); }
+    }
     [StructLayout(LayoutKind.Sequential)] private struct BitmapInfo { public uint Size; public int Width, Height; public ushort Planes, Bits; public uint Compression, ImageSize; public int Xppm, Yppm; public uint Used, Important; }
     [LibraryImport("user32.dll")] private static partial nint GetDC(nint window);
     [LibraryImport("user32.dll")] private static partial int ReleaseDC(nint window, nint dc);
