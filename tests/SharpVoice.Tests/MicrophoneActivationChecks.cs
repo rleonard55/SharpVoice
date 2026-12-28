@@ -160,6 +160,85 @@ internal static class MicrophoneActivationChecks
         Check(rejected && !failed.IsAvailable, "Device failure did not fail pending recording.");
     }
 
+    public static async Task Recovery()
+    {
+        static Exception Invalidated() => new System.Runtime.InteropServices.COMException("PRIVATE_DEVICE_ID", unchecked((int)0x88890004));
+        static Exception AccessDenied() => new System.Runtime.InteropServices.COMException("PRIVATE_PERMISSION_DETAIL", unchecked((int)0x80070005));
+        using (var drivers = new Drivers())
+        using (var recorder = drivers.Recorder(true))
+        {
+            var failures = Channel.CreateUnbounded<Exception>();
+            recorder.Failed += error => failures.Writer.TryWrite(error);
+            var reconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            recorder.Recovered += () => reconnected.TrySetResult();
+            await recorder.StartAsync(); var old = await drivers.Next();
+            await old.Emit(1600);
+            old.Fail(Invalidated());
+            var first = (AudioCaptureFailure)await failures.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
+            Check(first.Transient && first.Message.Contains("disconnected") && !first.Message.Contains("PRIVATE"), "Device invalidation must be specific and sanitized.");
+            await old.Closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            var recovered = await drivers.Next();
+            await recovered.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await reconnected.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Check(recorder.IsAvailable && drivers.Count == 2, "Idle Keep Ready automatically reopens exactly once.");
+            recovered.Fail(Invalidated());
+            await failures.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
+            await recovered.Closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await Task.Delay(400);
+            Check(drivers.Count == 2 && !recorder.IsAvailable && recorder.CanStartCapture, "Repeated transient failures must stop automatic retries.");
+            var begin = recorder.BeginAsync(); var fresh = await drivers.Next(); await begin;
+            Check(recorder.IsAvailable && drivers.Count == 3, "Explicit hotkey must reconnect after exhausted automatic retry.");
+            await fresh.Emit(1600);
+            var end = recorder.EndAsync(default); await fresh.Emit(800);
+            using var audio = await end;
+            Check(audio.Samples.Length == 2400, "Recovery replayed stale pre-roll or lost fresh capture.");
+        }
+
+        using (var drivers = new Drivers { OpenFailure = AccessDenied() })
+        using (var recorder = drivers.Recorder(true))
+        {
+            var denied = false;
+            try { await recorder.StartAsync(); }
+            catch (AudioCaptureFailure error) { denied = !error.Transient && error.Message.Contains("denied") && !error.Message.Contains("PRIVATE"); }
+            Check(denied && recorder.CanStartCapture && !recorder.IsAvailable, "Startup permission failure must not destroy retry-capable worker.");
+            var begin = recorder.BeginAsync(); var fresh = await drivers.Next(); await begin;
+            Check(recorder.IsAvailable && fresh.Started.Task.IsCompleted, "A later authorized gesture can recover from startup failure.");
+            recorder.Cancel();
+        }
+
+        using (var drivers = new Drivers())
+        using (var recorder = drivers.Recorder(false))
+        {
+            var failures = Channel.CreateUnbounded<Exception>(); recorder.Failed += error => failures.Writer.TryWrite(error);
+            await recorder.StartAsync(); await recorder.BeginAsync(); var old = await drivers.Next();
+            await old.Emit(1600); old.Fail(Invalidated());
+            await failures.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
+            await old.Closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            var interrupted = false;
+            try { using var audio = await recorder.EndAsync(default); }
+            catch (AudioCaptureFailure) { interrupted = true; }
+            await Task.Delay(400);
+            Check(interrupted && drivers.Count == 1 && !recorder.IsAvailable, "Failed active capture cannot replay or reopen on its own.");
+            var begin = recorder.BeginAsync(); var next = await drivers.Next(); await begin;
+            await next.Emit(1600); var end = recorder.EndAsync(default); await next.Emit(800);
+            using var audio2 = await end;
+            Check(audio2.Samples.Length == 2400 && recorder.IsAvailable, "Fresh On Hotkey session recovered without stale audio.");
+        }
+
+        using (var drivers = new Drivers())
+        using (var recorder = drivers.Recorder(true))
+        {
+            var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            recorder.Failed += _ => failed.TrySetResult();
+            await recorder.StartAsync(); var old = await drivers.Next();
+            old.Fail(Invalidated()); await failed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            recorder.Configure(-90, true); await Task.Delay(400);
+            Check(drivers.Count == 1 && !recorder.IsAvailable, "Pause must prevent background reconnect.");
+            recorder.Configure(-90, false); await Task.Delay(50);
+            Check(drivers.Count == 1, "Resume must not silently bypass a latched capture failure.");
+        }
+    }
+
     public static async Task DraftSnapshot()
     {
         using var drivers = new Drivers(); using var recorder = drivers.Recorder(false);
@@ -177,11 +256,13 @@ internal static class MicrophoneActivationChecks
         private readonly Channel<Driver> created = Channel.CreateUnbounded<Driver>();
         public readonly ManualResetEventSlim OpenGate = new(false), StartGate = new(false), DisposeGate = new(false);
         public volatile bool BlockOpening, BlockStarting, BlockDisposing;
+        public Exception? OpenFailure;
         private int count;
         public int Count => Volatile.Read(ref count);
         public WasapiAudioRecorder Recorder(bool keepReady, int maxSeconds = 2, bool diagnostics = false) => new(-90, maxSeconds, "fixture", keepReady, Create, diagnostics);
         private IAudioCaptureSession Create(AutoResetEvent ready, string device)
         {
+            if (Interlocked.Exchange(ref OpenFailure, null) is { } error) throw error;
             var driver = new Driver(ready, this);
             Interlocked.Increment(ref count); created.Writer.TryWrite(driver);
             if (BlockOpening && !OpenGate.Wait(TimeSpan.FromSeconds(3))) throw new TimeoutException("Fixture opening blocked.");
@@ -193,6 +274,8 @@ internal static class MicrophoneActivationChecks
     internal sealed class Driver(AutoResetEvent ready, Drivers owner) : IAudioCaptureSession
     {
         private readonly ConcurrentQueue<(float[] Data, bool Discontinuity, TaskCompletionSource Done)> chunks = new();
+        private Exception? injectedFailure;
+        public void Fail(Exception error) { Interlocked.Exchange(ref injectedFailure, error); ready.Set(); }
         public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously),
             StartEntered = new(TaskCreationOptions.RunContinuationsAsynchronously), Disposing = new(TaskCreationOptions.RunContinuationsAsynchronously), Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public void Start()
@@ -214,6 +297,7 @@ internal static class MicrophoneActivationChecks
         }
         public void Drain(AudioSamplesHandler consume)
         {
+            if (Interlocked.Exchange(ref injectedFailure, null) is { } error) throw error;
             while (chunks.TryDequeue(out var chunk)) { consume(chunk.Data, chunk.Discontinuity); chunk.Done.TrySetResult(); }
         }
         public void Dispose()

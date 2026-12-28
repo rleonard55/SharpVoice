@@ -144,7 +144,7 @@ internal sealed partial class SharpVoiceApp
     }
     private void StartWorkspaceVoice()
     {
-        if (!microphoneReady || desktop.IsPaused) throw new InvalidOperationException("Microphone unavailable or paused. Type your request instead.");
+        if (!microphoneCanStart || desktop.IsPaused) throw new InvalidOperationException("Microphone unavailable or paused. Type your request instead.");
         BeginWorkspaceOperation(); phase = Phase.Arming; workspaceMessage = "Starting microphone · Wait for the tone…"; PublishWorkspace();
         var id = generation; var ct = operation!.Token; var stopping = speechWork;
         work = Task.Run(async () =>

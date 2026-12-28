@@ -34,7 +34,7 @@ internal sealed partial class SharpVoiceApp
         // In that case the configured shortcut remains ordinary desktop voice input.
         var client = editorBridge?.ConnectedClientId;
         if (client is null) return false;
-        if (!microphoneReady || authBusy)
+        if (!microphoneCanStart || authBusy)
         {
             desktop.SetStatus("Wait for microphone preparation or sign-in to finish before using editor voice shortcuts.", true, isError: true);
             desktop.ResetRecordingGesture(); return true;

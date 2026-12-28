@@ -32,6 +32,8 @@ internal sealed partial class SharpVoiceApp : IDisposable
     private int generation;
     private VoiceMode recordingMode;
     private bool microphoneReady => recorder.IsAvailable;
+    private bool microphoneCanStart => recorder.CanStartCapture;
+    private string MicrophoneStatus() => recorder.FailureMessage ?? "Microphone unavailable. Open Audio settings and Apply to reconnect.";
     private readonly WindowsLoginStartup loginStartup = new();
     private bool authBusy;
     private readonly ClaudeCodeClient claude = new();
@@ -155,9 +157,15 @@ internal sealed partial class SharpVoiceApp : IDisposable
         var capture = environment.CreateRecorder?.Invoke(settings) ?? new WasapiAudioRecorder(settings.NoiseGateDb, settings.MaxRecordingSeconds, settings.AudioDeviceId, keepReady: settings.MicrophoneActivation == "keep_ready");
         capture.Failed += _ => desktop.Post(() =>
         {
-            if (!ReferenceEquals(recorder, capture) || phase == Phase.Starting) return;
-            Cancel();
-            desktop.SetStatus("Microphone unavailable. Open Audio settings, refresh or select a microphone, and Apply to reconnect.", true, isError: true, warningSound: true);
+            if (!ReferenceEquals(recorder, capture) || capture.FailureMessage is null || phase == Phase.Starting || lifetime.IsCancellationRequested) return;
+            if (phase is Phase.Arming or Phase.Recording) Cancel();
+            // An idle device failure must not cancel already captured processing or spoken answers.
+            if (phase != Phase.Processing) desktop.SetStatus(MicrophoneStatus(), isError: true, warningSound: true);
+        });
+        capture.Recovered += () => desktop.Post(() =>
+        {
+            if (ReferenceEquals(recorder, capture) && microphoneReady && phase == Phase.Idle && !desktop.IsPaused && !lifetime.IsCancellationRequested)
+                desktop.SetStatus("Microphone reconnected. " + ReadyText());
         });
         capture.RecordingLimitReached += () => desktop.Post(() => { if (ReferenceEquals(recorder, capture)) Released(); });
         capture.RecordingInterrupted += () => desktop.Post(() => { if (ReferenceEquals(recorder, capture)) Released(); });
@@ -375,12 +383,16 @@ internal sealed partial class SharpVoiceApp : IDisposable
             await historyTasks.Ready;
             try
             {
-                if (startCapture) await recorder.StartAsync();
+                if (startCapture)
+                {
+                    try { await recorder.StartAsync(); }
+                    catch (AudioCaptureFailure) { /* Model setup remains independent of a temporary microphone failure. */ }
+                }
                 await models.EnsureAsync(config.SpeechModel, text => desktop.Post(() => desktop.SetStatus(text)), lifetime.Token);
                 desktop.Post(() =>
                 {
                     phase = Phase.Idle; PublishWorkspace();
-                    if (!microphoneReady) desktop.SetStatus("Microphone unavailable. Open Audio settings and Apply to reconnect.", isError: true, warningSound: true);
+                    if (!microphoneReady) desktop.SetStatus(MicrophoneStatus(), isError: true, warningSound: true);
                     else desktop.SetStatus(authWarning ?? ReadyText(), isError: authWarning is not null);
                 });
             }
@@ -419,7 +431,10 @@ internal sealed partial class SharpVoiceApp : IDisposable
         }
         lock (wakeGate) wakeDetector?.SetRecognitionEnabled(false);
         if (wake is null) FinishWakeOperation();
-        if (!microphoneReady) { desktop.SetStatus("Microphone is unavailable. Check Windows permissions, then open Audio settings and Apply to reconnect.", isError: true, warningSound: true); return; }
+        // A prior native error does not block a new user-initiated recording.
+        // Wake detections still require their exact live epoch, never stale audio.
+        if (!microphoneCanStart || wake is not null && !microphoneReady)
+        { desktop.SetStatus(MicrophoneStatus(), isError: true, warningSound: true); return; }
         var snapshot = environment.CaptureTarget();
         var practice = setupPractice && desktop.SetupPracticeFocused && snapshot.ProcessId == Environment.ProcessId;
         if (setupPractice && !practice) { desktop.SetStatus("Return to the practice step before recording."); return; }

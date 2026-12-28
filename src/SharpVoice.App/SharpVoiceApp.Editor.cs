@@ -82,7 +82,7 @@ internal sealed partial class SharpVoiceApp
                     var effective = WritingTools.Resolve(config, window.ProcessName);
                     if (fromHotkey && effective.Backend == "none") throw new InvalidOperationException("Editor code dictation needs an AI provider. Choose one in AI & Models or this editor's App Profile.");
                     if (effective.Backend == "none" && frame.Instruction is not null && EditorShortcuts.Match(frame.Instruction) is not ("comment" or "uncomment" or "format")) throw new InvalidOperationException("Choose an AI provider in SharpVoice AI & Models or this editor's app profile first.");
-                    if (frame.Instruction is null && !microphoneReady || frame.Context is null) throw new InvalidOperationException("Editor context or microphone is unavailable.");
+                    if (frame.Instruction is null && !microphoneCanStart || frame.Context is null) throw new InvalidOperationException("Editor context or microphone is unavailable.");
                     editorTimer?.Change(500, Timeout.Infinite);
                     editorSession.Start(frame.Id, frame.Mode ?? "", frame.Context, DateTimeOffset.UtcNow); editorCustomExpanded = frame.State == "expanded"; editorWindow = window;
                     recordingConfig = fromHotkey ? effective : effective with { RecordingGesture = "toggle" }; recordingModel = "";

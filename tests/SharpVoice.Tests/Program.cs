@@ -34,6 +34,8 @@ if (args is ["--edge-live-smoke"])
     finally { Directory.Delete(root, true); }
     return 0;
 }
+if (args is ["--microphone-recovery-app", var recoveryModel]) { WindowsHelpSmoke.RunMicrophoneRecoveryApp(recoveryModel); return 0; }
+if (args is ["--microphone-recovery-check"]) { await MicrophoneActivationChecks.Recovery(); Console.WriteLine("PASS bounded microphone recovery and failure isolation."); return 0; }
 if (args is ["--answer-benchmark"]) { await AnswerStreamingChecks.Run(); return 0; }
 if (args is ["--pipeline-benchmark", var pipelineRoot, var pipelineAudio, var pipelineOutput]) { WindowsHelpSmoke.RunPipeline(pipelineRoot, pipelineAudio, pipelineOutput); return 0; }
 if (args is ["--prompt-cache-benchmark", var level] && level is "smart" or "advanced")
@@ -595,6 +597,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("On Hotkey opens only for dictation and closes after tail or cancellation", MicrophoneActivationChecks.OnHotkey),
     ("Explicit preview is temporary and Keep Ready preserves local pre-roll", MicrophoneActivationChecks.PreviewAndKeepReady),
     ("Cancelled or failed microphone startup cannot report recording readiness", MicrophoneActivationChecks.StartupCancellationAndFailure),
+    ("Capture faults recover with bounded retries, clean buffers and privacy guards", MicrophoneActivationChecks.Recovery),
     ("Microphone activation defaults to On Hotkey and persists safely", MicrophoneActivationChecks.Configuration),
     ("Llama metadata JSON converters round-trip with reflection disabled", () => { LlamaConverterChecks.Metadata(); return Task.CompletedTask; }),
     ("Concurrent pre-roll snapshots contain contiguous samples through wraps", async () =>

@@ -181,7 +181,7 @@ internal sealed partial class SharpVoiceApp
         }
         if (!CanReplyToAnswer()) return;
         if (desktop.IsPaused) { desktop.SetAnswerStatus("Microphone paused · Choose Type Reply or resume the microphone"); return; }
-        if (!microphoneReady) { desktop.SetAnswerStatus("Microphone unavailable · Choose Type Reply instead"); return; }
+        if (!microphoneCanStart) { desktop.SetAnswerStatus("Microphone unavailable · Choose Type Reply instead"); return; }
         var context = answer!; BeginAnswerOperation(context); phase = Phase.Arming;
         recordingConfig = context.Settings with { RecordingGesture = "toggle" }; recordingMode = VoiceMode.AskAi;
         desktop.SetDictationConfig(recordingConfig); desktop.SetVoiceMode(VoiceMode.AskAi); desktop.SetEditingSelection(false); desktop.SetCleanupSkipped(false);

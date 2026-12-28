@@ -31,11 +31,17 @@ public sealed partial class WasapiAudioRecorder : IDisposable
     private volatile bool paused;
     private volatile float noiseGateDb;
     private volatile float levelDb = float.NaN;
-    private Exception? failure;
+    private AudioCaptureFailure? failure;
+    private bool readyState, autoRetryAvailable = true;
     private bool disposed;
-    public bool IsAvailable { get { lock (gate) return !disposed && failure is null && started.Task.IsCompletedSuccessfully; } }
+    public bool IsAvailable { get { lock (gate) return !disposed && failure is null && readyState; } }
+    // A faulted native session is not a dead recorder. The same worker may claim
+    // a fresh session on an explicit user request without re-entering Settings.
+    public bool CanStartCapture { get { lock (gate) return !disposed && started.Task.IsCompleted && worker.IsAlive; } }
+    public string? FailureMessage { get { lock (gate) return failure?.Message; } }
     public float LevelDb => levelDb;
     public event Action<Exception>? Failed;
+    public event Action? Recovered;
     public event Action? RecordingLimitReached;
     public event Action? RecordingInterrupted;
 
@@ -71,7 +77,11 @@ public sealed partial class WasapiAudioRecorder : IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (enabled && paused) throw new InvalidOperationException("Resume the microphone before starting preview.");
-            if (enabled && failure is not null) throw new InvalidOperationException("Microphone unavailable. Apply Audio settings to retry.", failure);
+            if (enabled)
+            {
+                if (!worker.IsAlive) throw new InvalidOperationException("Microphone worker stopped. Apply Audio settings to reconnect.");
+                RetryForUser();
+            }
             preview = enabled;
         }
         configurationChanged.Set();
@@ -84,9 +94,10 @@ public sealed partial class WasapiAudioRecorder : IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (failure is not null) throw new InvalidOperationException("Microphone capture stopped. Restart SharpVoice.", failure);
             if (paused) throw new InvalidOperationException("Microphone capture is paused.");
+            if (!worker.IsAlive) throw new InvalidOperationException("Microphone worker stopped. Apply Audio settings to reconnect.");
             if (recording is not null) throw new InvalidOperationException("Already recording.");
+            RetryForUser();
             recording = new CaptureBlocks(maxSamples);
             wakeRecording = false;
             recordingCount = keepReady ? preRoll.CopyTo(recording.First) : 0;
@@ -100,6 +111,17 @@ public sealed partial class WasapiAudioRecorder : IDisposable
             configurationChanged.Set();
             return recordingReady.Task.WaitAsync(ct);
         }
+    }
+
+    // Called only when the user explicitly begins capture/preview, while holding gate.
+    private void RetryForUser()
+    {
+        if (failure is not null)
+        {
+            failure = null; readyState = false;
+            preRoll.Clear(); ResetWakeCapture();
+        }
+        autoRetryAvailable = true;
     }
 
     public AudioRecording? Snapshot(int maxSeconds = 8)
@@ -230,6 +252,8 @@ public sealed partial class WasapiAudioRecorder : IDisposable
             if (wakeListening) wakeReceiver?.Invoke(samples, first, captureEpoch);
             levelDb = filter.Process(samples, noiseGateDb);
             sampleCursor += samples.Length;
+            // Only a sustained native session restores the automatic retry budget.
+            if (sampleCursor >= 5 * SampleRate) autoRetryAvailable = true;
             if (levelDb >= noiseGateDb) lastAudibleSample = sampleCursor;
             if (wakeListening) wakeBuffer?.Write(samples, first);
             if (recording is not null)
@@ -260,7 +284,7 @@ public sealed partial class WasapiAudioRecorder : IDisposable
         {
             lock (gate)
             {
-                var wanted = !disposed && !paused && (keepReady || preview || wakeListening || recording is not null);
+                var wanted = !disposed && !paused && failure is null && (keepReady || preview || wakeListening || recording is not null);
                 if (!wanted) { captureRunning = false; levelDb = float.NaN; } // Fence new starts before an old session begins disposal.
                 return wanted;
             }
@@ -270,7 +294,12 @@ public sealed partial class WasapiAudioRecorder : IDisposable
     private void CaptureLoop()
     {
         var waits = new WaitHandle[] { shutdown, ready, configurationChanged };
-        if (!keepReady || paused) started.TrySetResult(); // Cold readiness opens no device.
+        if (!keepReady || paused)
+        {
+            lock (gate) readyState = true;
+            started.TrySetResult(); // Cold readiness opens no device.
+        }
+        bool recovering = false;
         try
         {
             while (!shutdown.WaitOne(0))
@@ -280,7 +309,6 @@ public sealed partial class WasapiAudioRecorder : IDisposable
                 {
                     if (CaptureWanted)
                     {
-                        // Claim ownership atomically with cancellation's closure snapshot.
                         closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
                         captureClosed = closed.Task;
                     }
@@ -290,6 +318,8 @@ public sealed partial class WasapiAudioRecorder : IDisposable
                     if (WaitHandle.WaitAny([shutdown, configurationChanged]) == 0) break;
                     continue;
                 }
+                AudioCaptureFailure? error = null;
+                bool opened = false, retry = false;
                 try
                 {
                     if (!CaptureWanted) continue;
@@ -302,13 +332,18 @@ public sealed partial class WasapiAudioRecorder : IDisposable
                     if (!CaptureWanted) continue;
                     filter = new();
                     capture.Start();
+                    opened = true;
+                    bool notifyRecovered;
                     lock (gate)
                     {
                         ResetWakeCapture();
-                        captureRunning = true;
-                        started.TrySetResult(); // Keep Ready acknowledges real native Start.
+                        captureRunning = readyState = true;
+                        started.TrySetResult();
                         if (recording is not null) recordingReady?.TrySetResult();
+                        notifyRecovered = recovering;
+                        recovering = false;
                     }
+                    if (notifyRecovered) Recovered?.Invoke();
                     while (CaptureWanted)
                     {
                         var signal = WaitHandle.WaitAny(waits);
@@ -316,30 +351,59 @@ public sealed partial class WasapiAudioRecorder : IDisposable
                         if (signal == 1 && CaptureWanted) capture.Drain(consumeSamples);
                     }
                 }
+                catch (Exception ex)
+                {
+                    error = AudioCaptureFailure.From(ex);
+                    lock (gate)
+                    {
+                        // Never replay or silently resume a failed recording. A fresh
+                        // gesture creates new buffers, epoch and native session.
+                        retry = opened && recording is null && completion is null && error.Transient &&
+                            autoRetryAvailable && !paused && !disposed && (keepReady || wakeListening);
+                        if (retry) autoRetryAvailable = false;
+                        failure = error; readyState = false;
+                        recording?.Dispose(); recording = null;
+                        recordingReady?.TrySetException(error);
+                        completion?.TrySetException(error);
+                        recovering = true;
+                    }
+                    started.TrySetException(error);
+                }
                 finally
                 {
                     lock (gate) { captureRunning = false; preRoll.Clear(); ResetWakeCapture(); levelDb = float.NaN; }
-                    closed.TrySetResult(); // The using declaration has released every native handle.
+                    closed.TrySetResult(); // native handles have been released before notification
+                }
+                if (error is null) continue;
+                Failed?.Invoke(error);
+                // Only an already authorized idle Keep Ready/wake listener gets one
+                // bounded transient retry. Explicit gestures can retry any failure.
+                if (retry && !shutdown.WaitOne(250))
+                {
+                    lock (gate)
+                    {
+                        if (ReferenceEquals(failure, error) && !disposed && !paused && (keepReady || wakeListening))
+                            failure = null;
+                    }
                 }
             }
         }
         catch (Exception ex)
         {
+            var error = AudioCaptureFailure.From(ex);
             lock (gate)
             {
-                failure = ex;
-                if (recording is not null) recording.Dispose();
-                recording = null;
-                recordingReady?.TrySetException(ex);
-                completion?.TrySetException(ex);
+                failure = error; readyState = false;
+                recording?.Dispose(); recording = null;
+                recordingReady?.TrySetException(error); completion?.TrySetException(error);
             }
-            started.TrySetException(ex);
-            Failed?.Invoke(ex);
+            started.TrySetException(error);
+            Failed?.Invoke(error);
         }
         finally
         {
             started.TrySetCanceled();
-            lock (gate) { captureRunning = false; levelDb = float.NaN; preRoll.Clear(); }
+            lock (gate) { captureRunning = readyState = false; levelDb = float.NaN; preRoll.Clear(); }
         }
     }
 
