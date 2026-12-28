@@ -102,6 +102,9 @@ try {
     $bundled = Get-Content -LiteralPath $bundledInfo -Raw | ConvertFrom-Json
     if ($bundled.model -ne 'tiny.en-q5_1' -or $bundled.sha256 -ne $modelHash -or $bundled.network_requests -ne 0) { throw 'Packaged app failed offline default-model resolution.' }
     if (-not $SkipTests) {
+        # Native synthetic regression fixtures; do not access user microphones or settings.
+        $null = Run-Tool (Join-Path $root '.build-cache/windows/bin/SharpVoice.Tests/release/SharpVoice.Tests.exe') @('--windows-shell-polish-smoke', (Join-Path $work 'settings-shell')) (Join-Path $work 'settings-shell-window.log')
+        $null = Run-Tool (Join-Path $root '.build-cache/windows/bin/SharpVoice.Tests/release/SharpVoice.Tests.exe') @('--microphone-recovery-app', $model) (Join-Path $work 'microphone-recovery-window.log')
         foreach ($activation in @('keep_ready','on_hotkey')) {
             $null = Run-Tool (Join-Path $root '.build-cache/windows/bin/SharpVoice.Tests/release/SharpVoice.Tests.exe') @('--idle-memory-app',$modelCache,$activation) (Join-Path $work "idle-memory-$activation.log")
         }
